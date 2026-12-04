@@ -10,13 +10,15 @@ Status: **alpha 0.3.0**. See [CHANGELOG.md](CHANGELOG.md).
 - Acceptance run: [docs/acceptance.md](docs/acceptance.md)
 - Diagram (two pages): [docs/d365-agent.drawio](docs/d365-agent.drawio)
 
-## Why this exists
+## Design
 
-The earlier `dsh-d365-kit` grew one tool per capability, so every new capability meant code, a release, and a permission checkbox. This rewrite inverts the split:
+Two axes and one gate:
 
 - **Primitives** are generic, consistent, and gated: 34 tools cover the operations an admin does in the maker UI.
-- **Skills** are Markdown playbooks: adding a business workflow means adding a `.md`, not shipping code.
-- **One gate**: environment × capability class decides what may run; writes always need a human-confirmed plan.
+- **Skills** are Markdown playbooks: adding a business workflow means adding a `.md` file, not shipping code.
+- **One gate**: environment × operation class decides what may run; writes always need a human-confirmed plan.
+
+Capability growth is data, not releases.
 
 ## Requirements
 

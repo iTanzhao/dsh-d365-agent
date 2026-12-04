@@ -10,7 +10,7 @@
 
 ## 0. One Page
 
-**Problem being solved**: in the existing `dsh-d365-kit`, the unit of extension is the "tool" — adding a capability means writing code and shipping a release; project-specific scenarios cannot be accumulated into shared capabilities. The goal is to make **the unit of extension "data" (md skill)**, leaving the tool layer as a generic substrate only.
+**Problem being solved**: when the unit of extension is a single "tool", adding a capability means writing code and shipping a release, and project-specific scenarios cannot become shared capabilities. This plugin makes **the unit of extension "data" (md skill)**, leaving the tool layer as a generic substrate only.
 
 **Architecture in one sentence**: a set of generic primitives (tools) + one code gate (admission) + two layers of knowledge (md skills).
 
@@ -20,19 +20,18 @@
 2. Write/delete/share/metadata change/security change and similar operations must be confirmed by a human, and the confirmation is based on the plan, not on the model's account.
 3. A skill can only produce text: it cannot register tools, cannot issue requests, cannot read credentials.
 
-**Relationship to kit**: rewrite the kernel and the tool layer without inheriting its code structure; keep the patterns it has proven (plan→confirm→execute, direct-connect interception, Origin validation, short-TTL policy cache).
-
 **Runtime form (decided)**: a DSH plugin (Host process). No adaptation layer; should the host change in future, the enforcement points in Chapter 4 stay the same and only "Host process" becomes "sole gateway process".
 
 ---
 
 ## 1. Background and Scope
 
-### 1.1 Why Rewrite
+### 1.1 Why Primitives + Skills
 
-- Extension cost grows linearly with capability: one tool per business scenario = one release per scenario.
-- Project-specific capabilities cannot be made public: they can only live in private branches or be passed on by word of mouth.
-- Permissions correspond one-to-one with tools; the more tools, the more checkbox items explode on the settings page and the less reliably the model picks the right one.
+- Extension cost must not grow linearly with capability: one tool per business scenario would mean one release per scenario.
+- Project-specific processes need a home that does not require code: a Markdown file loaded locally.
+- Permissions must correspond to operations, not to tools; a tool-per-capability design makes the settings page explode and makes the model pick wrong.
+- A single gate and a single audit trail must exist regardless of how many workflows are added.
 
 ### 1.2 Goals
 
@@ -232,7 +231,7 @@ v1 supports exactly one authentication method: **application user + client secre
 | Dataverse 403 | Application user missing or lacking a role | Create the application user in the target environment and assign a role |
 
 - Expiry reminder: `credentialExpiresAt` is optional, shown on the settings page at 30/7/1 days, and **never blocks execution**; if unset it degrades to a hint on failure.
-- Storage: a 0600 file by default (same as kit), with the target being the OS credential store; the page and logs show only the last 4 characters.
+- Storage: a 0600 file by default, with the target being the OS credential store; the page and logs show only the last 4 characters.
 - Identity semantics: the audit actor is recorded as "application name (last 4 of clientId)". One app registration can be reused across environments; each environment gets its own application user and its own role assignment.
 - Connection test: call `dv_whoami` and return the organization, application user and role summary, instead of just checking for HTTP 200.
 - Extension point: the environment schema keeps `auth: { type: 'client_secret', ... }`, each type implements only `generateToken(env)`; adding a method touches neither admission, confirmation, nor audit.
@@ -243,7 +242,7 @@ v1 supports exactly one authentication method: **application user + client secre
 
 ### 5.1 Inventory
 
-Common prefix `dv_` (to avoid colliding with the `d365_*` of an installed `dsh-d365-kit`).
+Common prefix `dv_` (to avoid colliding with the `d365_*` prefix used by other D365 plugins).
 
 The full tool list, arguments and measured results are in the tool table of `README.md`; this section records only the mapping between primitives and operation classes.
 

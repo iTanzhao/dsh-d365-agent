@@ -10,13 +10,15 @@ DeepSeek Harness（DSH）插件，做 Dynamics 365 / Dataverse 的事：**34 个
 - 验收记录：[docs/acceptance.zh-CN.md](docs/acceptance.zh-CN.md)
 - 架构图（两页）：[docs/d365-agent.drawio](docs/d365-agent.drawio)
 
-## 为什么重写
+## 设计
 
-旧的 `dsh-d365-kit` 是"一个能力一个工具"：每加一项能力都要改代码、发版、加一个权限勾选。这次把界线反过来：
+两条轴，一道门：
 
 - **原语**是通用的、一致的、受控的：34 个工具覆盖管理员在 maker 界面里会做的操作。
 - **技能**是 Markdown 的作业指导书：加一个业务流程 = 加一个 `.md`，不用发版。
 - **一道门**：环境 × 操作类决定能跑什么；写操作永远需要人确认过的计划。
+
+能力增长靠数据，不靠发版。
 
 ## 环境要求
 
