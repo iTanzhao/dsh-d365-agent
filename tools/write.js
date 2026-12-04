@@ -38,6 +38,23 @@ function summarizeRecord(record) {
   return json({ id: record.id, values: record.values }, 500)
 }
 
+/** Echo only what was written: the full `return=representation` row is noise. */
+function echoValues(values) {
+  const parts = []
+  for (const [name, value] of Object.entries(values)) {
+    if (value === null || value === undefined) {
+      parts.push(`${name}=null`)
+    } else if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      const text = String(value)
+      parts.push(`${name}=${text.length > 60 ? `${text.slice(0, 60)}…` : text}`)
+    } else {
+      const text = JSON.stringify(value)
+      parts.push(`${name}=${text.length > 60 ? `${text.slice(0, 60)}…` : text}`)
+    }
+  }
+  return parts.join('，')
+}
+
 export function register(ctx, runtime) {
   return ctx.tools.register({
     name: 'dv_write',
@@ -115,10 +132,11 @@ export function register(ctx, runtime) {
           signal,
           tool: 'dv_write',
         })
-        const createdId = response.data?.[`${String(args.entity).replace(/s$/i, '')}id`] ?? response.data?.accountid
-        return textOut(args.action === 'create'
-          ? `已创建：${set}${createdId ? `（${createdId}）` : ''}\n${json(response.data)}`
-          : `已更新：${set}(${recordId})`)
+        const createdId = response.data?.[`${String(args.entity).replace(/s$/i, '')}id`] ?? response.data?.accountid ?? response.data?.id
+        if (args.action === 'create') {
+          return textOut(`已创建：${set}${createdId ? `（${createdId}）` : ''}\n${echoValues(values)}`)
+        }
+        return textOut(`已更新：${set}(${recordId})`)
       }
 
       if (args.action === 'upsert') {

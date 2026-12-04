@@ -294,6 +294,7 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_snapshot` / `dv_diff` | 元数据快照与环境差异 | dev 和 sit 差了什么 | `metadata.read` | P1 | 只读，价值高、风险低 |
 | `dv_assess` | 导入影响：层覆盖、组件缺失、选项值丢失 | 这个方案导到 UAT 会不会炸 | `metadata.read` | P1 | 只读，导入前必查 |
 | `dv_duplicate` | 重复检测规则、RetrieveDuplicates、Merge 编排 | 把重复客户合了 | `data.read` / `data.write` | P2（✅ 已实现 rules/check/merge） | 单次 Merge 走 `dv_invoke` 亦可 |
+| `dv_attachment` | 备注附件（annotation）与文件/图片列的上传、下载、删除 | 把合同 PDF 挂到这个客户 | `data.read` / `data.write` / `data.delete` | P1（✅ 已实现） | 二进制不进模型：只传本地路径与字节数 |
 
 **既有原语的补充项**：
 
