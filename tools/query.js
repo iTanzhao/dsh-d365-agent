@@ -27,12 +27,36 @@ const FILE_COLUMNS = new Set(['documentbody', 'entityimage', 'sharepointdocument
  * metadata first and say which ones are unknown, and route file/attachment
  * columns to the tool that actually returns them.
  */
+/**
+ * Turn whatever the caller named (logical name or collection name) into the
+ * logical name that attribute metadata is addressed by.
+ */
+async function logicalNameFor(runtime, key, env, entity, signal) {
+  const name = String(entity).replace(/'/g, "''")
+  const response = await runtime.gateway.request(key, env, {
+    path: 'EntityDefinitions',
+    query: { $select: 'LogicalName', $filter: `LogicalName eq '${name}' or EntitySetName eq '${name}'`, $top: '1' },
+    capability: 'metadata.read',
+    signal,
+    tool: 'dv_query',
+  })
+  const logical = response.data?.value?.[0]?.LogicalName
+  if (!logical) {
+    throw new DvError(`没找到表：${entity}`, {
+      code: 'entity-not-found',
+      hint: '用逻辑名（account）或集合名（accounts）；先用 dv_metadata_read entities 确认。',
+    })
+  }
+  return logical
+}
+
 async function verifyColumns(runtime, key, env, entity, select, signal) {
   if (!select) return undefined
   const wanted = String(select).split(',').map((item) => item.trim()).filter(Boolean)
   const columns = wanted.filter((item) => !item.includes('/') && !item.includes('('))
+  const logical = await logicalNameFor(runtime, key, env, entity, signal)
   const response = await runtime.gateway.request(key, env, {
-    path: `EntityDefinitions(LogicalName='${String(entity).replace(/'/g, "''")}')/Attributes`,
+    path: `EntityDefinitions(LogicalName='${logical.replace(/'/g, "''")}')/Attributes`,
     query: { $select: 'LogicalName' },
     capability: 'metadata.read',
     signal,
@@ -68,8 +92,9 @@ async function sampleColumns(runtime, key, env, entity, signal) {
   if (lower === 'annotation' || lower === 'annotations' || lower === 'note') {
     return 'subject,notetext,filename,mimetype,createdon'
   }
+  const logical = await logicalNameFor(runtime, key, env, entity, signal)
   const response = await runtime.gateway.request(key, env, {
-    path: `EntityDefinitions(LogicalName='${String(entity).replace(/'/g, "''")}')`,
+    path: `EntityDefinitions(LogicalName='${logical.replace(/'/g, "''")}')`,
     query: { $select: 'PrimaryIdAttribute,PrimaryNameAttribute' },
     capability: 'metadata.read',
     signal,
@@ -78,7 +103,7 @@ async function sampleColumns(runtime, key, env, entity, signal) {
   const primaryId = response.data?.PrimaryIdAttribute
   const primaryName = response.data?.PrimaryNameAttribute
   const attributes = await runtime.gateway.request(key, env, {
-    path: `EntityDefinitions(LogicalName='${String(entity).replace(/'/g, "''")}')/Attributes`,
+    path: `EntityDefinitions(LogicalName='${logical.replace(/'/g, "''")}')/Attributes`,
     query: { $select: 'LogicalName,AttributeType', $filter: 'AttributeType ne Microsoft.Dynamics.CRM.ImageAttributeMetadata' },
     capability: 'metadata.read',
     signal,
