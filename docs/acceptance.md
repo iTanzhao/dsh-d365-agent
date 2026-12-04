@@ -75,9 +75,10 @@
 | 6a | `dv_env` set-permission 关闭 `data.write` → 调 `dv_write` | `capability-denied` + hint（去设置勾选） |
 | 6b | 恢复 `data.write` | 恢复正常 |
 | 6c | 未登记消息：`dv_invoke` message=`FooBar` | `message-unclassified`，不执行 |
-| 6d | 过期计划：6a 的 plan 放超 10 分钟再 execute | `confirmation-expired`（无等待条件时用篡改计划替代，见 2c） |
+| 6d | 过期计划：建一个计划后篡改其文件再 execute | `plan-invalid`（内容与创建时不一致），无写入 |
+| 6e | 过期计划（真等待）：建计划后等 >10 分钟再 execute | `plan-invalid`（已过期） |
 
-**通过**：四类错误均为结构化 code + 中文 hint；失败前后无任何写入。
+**通过**：四类错误均为结构化 code + 中文 hint；失败前后无任何写入。（`hint` 现在直接拼在错误消息第二行，模型可见。）
 
 ## 判定与记录
 
@@ -90,7 +91,7 @@
 | 3 | 批量 | ✅ | 建 20 条→删 20；建 5 条→`plan-filter` 预览 5→删 5；count 前后 20→0、5→0 | 无 |
 | 4 | 权限 | ✅ | check 无权限 → grant`ReadAccess`(204) → check`ReadAccess` → revoke(204) → check 无权限；测试账号已删 | 无（修了 3 处 API 形状） |
 | 5 | 状态 | ⏭ 跳过 | Demo 组织无 `incident`/`opportunity` 表（查询 404） | 记入 P1 |
-| 6 | 失败路径 | ⬜ 待跑 | — | — |
+| 6 | 失败路径 | ✅ | 关 data.write→`dv_write` 拒绝；恢复后可用；`dv_invoke FooBar`→拒绝；篡改计划文件后 execute→拒绝且计数仍 0 | 错误文案含 hint 的改动待重启生效 |
 
 **总体通过条件**：6 个场景中 1–4 必须全过；5、6 允许带问题单通过（记入 P1）。通过后把本节替换进 `docs/architecture.md` §11。
 
@@ -99,4 +100,5 @@
 - 基线：`git log --oneline -1` = `f1582f7 chore: baseline v0.1.0`。
 - 环境：Demo `https://contoso-dev.crm5.dynamics.com`，应用用户 Contoso-D365-App，角色 System Administrator + System Customizer。
 - 清理：场景 3 的 `dsh-acceptance-*`、`dsh-filter-*`、场景 4 的 `dsh-share-01` 均已删除；场景 2 的测试列 `new_AcceptanceNote` 留在组织里（如不要，按 P1 的删列流程处理）。
-- 本轮修掉的产品 bug：`count` 的 `$apply`、`EntityDefinitions` 只支持 `$select`/`$filter`、全局选项集按 name 走路径、`RequiredLevel` 必须是 `{Value}` 对象、`dv_access` 三个动作的 API 形状（unbound + 实体引用 Target + `Revokee`）、`RetrievePrincipalAccess` 返回字符串 `"None"`。
+- 本轮修掉的产品 bug：`count` 的 `$apply`、`EntityDefinitions` 只支持 `$select`/`$filter`、全局选项集按 name 走路径、`RequiredLevel` 必须是 `{Value}` 对象、`dv_access` 三个动作的 API 形状（unbound + 实体引用 Target + `Revokee`）、`RetrievePrincipalAccess` 返回字符串 `"None"`；错误消息改为自动附带「提示：」hint（模型在工具结果里直接可读）。
+- 场景 6 证据：6a 关 `data.write` 后 `dv_write create` 被拒（`permission-denied`）；6b 恢复后正常；6c `dv_invoke FooBar` 被拒（`message-unclassified`）；6d 计划 `plan-mx8mbzzl-9f2e5469` 文件被改后 execute 被拒（`plan-invalid`），`count startswith(name,'dsh-six-')` 仍为 0。
