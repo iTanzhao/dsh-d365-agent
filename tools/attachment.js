@@ -47,11 +47,6 @@ const MIME = {
   '.msg': 'application/vnd.ms-outlook',
 }
 
-function setOf(entity) {
-  const name = assertEntityName(entity)
-  return /s$/i.test(name) ? name : `${name}s`
-}
-
 function mimeOf(fileName) {
   return MIME[extname(String(fileName)).toLowerCase()] ?? 'application/octet-stream'
 }
@@ -117,7 +112,8 @@ export function register(ctx, runtime) {
       'Manage files attached to a record: notes attachments (annotation) and file/image columns. `list` shows both; '
       + '`download` saves the bytes to a local path; `upload` reads a local file and attaches it (always confirms); '
       + '`delete` removes an attachment. Note that bytes are never written inline in this tool: pass `file` for uploads '
-      + 'and `saveTo` for downloads. Needs `data.read`; upload/delete need `data.write` / `data.delete`.',
+      + 'and `saveTo` for downloads. Needs `data.read`; upload/delete need `data.write` / `data.delete`; '
+      + 'resolving the entity set also reads `metadata.read`.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -151,7 +147,7 @@ export function register(ctx, runtime) {
       const { key, env } = await runtime.findEnv(args)
       const signal = exec?.signal
       const entity = String(args.entity).toLowerCase()
-      const set = setOf(entity)
+      const set = await resolveEntitySet(runtime, key, env, entity, { signal, tool: 'dv_attachment' })
       const recordId = assertRecordKey(args.id)
 
       if (args.action === 'list') {

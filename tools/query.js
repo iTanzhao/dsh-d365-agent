@@ -9,12 +9,86 @@
 import { DvError } from '../lib/errors.js'
 import { assertEntityName, assertRecordKey, json, table } from '../lib/format.js'
 import { textOut } from '../lib/tool-runtime.js'
+import { resolveEntitySet } from '../lib/entity-set.js'
 
 const ACTIONS = ['count', 'group', 'sample', 'query', 'fetchxml']
 
-function setOf(entity) {
-  const name = assertEntityName(entity)
-  return /s$/i.test(name) ? name : `${name}s`
+// Columns whose value is a document blob: selecting them in a list response is
+// both huge and (for file/image columns) rejected with 0x80060888. Name the
+// problem here instead of forwarding the platform error.
+const FILE_COLUMNS = new Set(['documentbody', 'entityimage', 'sharepointdocumentlocation', 'document'])
+
+/**
+ * Verify a column list before sending it.
+ *
+ * Dataverse answers an unknown column with `0x80060888 Could not find a
+ * property named 'x' on type 'Microsoft.Dynamics.CRM.account'`, which reads
+ * like a broken query rather than a typo. Check the names against the table's
+ * metadata first and say which ones are unknown, and route file/attachment
+ * columns to the tool that actually returns them.
+ */
+async function verifyColumns(runtime, key, env, entity, select, signal) {
+  if (!select) return undefined
+  const wanted = String(select).split(',').map((item) => item.trim()).filter(Boolean)
+  const columns = wanted.filter((item) => !item.includes('/') && !item.includes('('))
+  const response = await runtime.gateway.request(key, env, {
+    path: `EntityDefinitions(LogicalName='${String(entity).replace(/'/g, "''")}')/Attributes`,
+    query: { $select: 'LogicalName' },
+    capability: 'metadata.read',
+    signal,
+    tool: 'dv_query',
+  })
+  const known = new Set((response.data?.value ?? []).map((row) => String(row.LogicalName).toLowerCase()))
+  const unknown = columns.filter((item) => !known.has(item.toLowerCase()))
+  const files = columns.filter((item) => FILE_COLUMNS.has(item.toLowerCase()))
+  if (files.length > 0) {
+    throw new DvError(`不能直接查询文件/图片列：${files.join(', ')}`, {
+      code: 'file-column',
+      hint: '文档内容用 dv_attachment action=download；文件/图片列的值需要单独读取。',
+    })
+  }
+  if (unknown.length > 0) {
+    throw new DvError(`表 ${entity} 没有这些列：${unknown.join(', ')}`, {
+      code: 'column-not-found',
+      hint: '先用 dv_metadata_read attributes 查列的逻辑名（大小写敏感，逻辑名通常是小写）。',
+    })
+  }
+  return wanted.join(',')
+}
+
+/**
+ * Default projection for sample.
+ *
+ * Selecting everything turns a "show me a few rows" call into a 30–50 column
+ * wall (and any blob column fails outright). Show the primary key plus a small
+ * readable slice; notes get their meaningful columns instead.
+ */
+async function sampleColumns(runtime, key, env, entity, signal) {
+  const lower = String(entity).toLowerCase()
+  if (lower === 'annotation' || lower === 'annotations' || lower === 'note') {
+    return 'subject,notetext,filename,mimetype,createdon'
+  }
+  const response = await runtime.gateway.request(key, env, {
+    path: `EntityDefinitions(LogicalName='${String(entity).replace(/'/g, "''")}')`,
+    query: { $select: 'PrimaryIdAttribute,PrimaryNameAttribute' },
+    capability: 'metadata.read',
+    signal,
+    tool: 'dv_query',
+  })
+  const primaryId = response.data?.PrimaryIdAttribute
+  const primaryName = response.data?.PrimaryNameAttribute
+  const attributes = await runtime.gateway.request(key, env, {
+    path: `EntityDefinitions(LogicalName='${String(entity).replace(/'/g, "''")}')/Attributes`,
+    query: { $select: 'LogicalName,AttributeType', $filter: 'AttributeType ne Microsoft.Dynamics.CRM.ImageAttributeMetadata' },
+    capability: 'metadata.read',
+    signal,
+    tool: 'dv_query',
+  })
+  const candidates = (attributes.data?.value ?? [])
+    .map((row) => String(row.LogicalName))
+    .filter((name) => name !== primaryId && name !== primaryName && !FILE_COLUMNS.has(name.toLowerCase()) && !name.startsWith('entityimage'))
+  const columns = [primaryId, primaryName, ...candidates].filter(Boolean)
+  return [...new Set(columns)].slice(0, 8).join(',')
 }
 
 export function register(ctx, runtime) {
@@ -22,7 +96,8 @@ export function register(ctx, runtime) {
     name: 'dv_query',
     description:
       'Read business records: count rows, group counts by a field, sample rows, query by select/orderby/expand, '
-      + 'fetch one record by key, or run FetchXML. Read-only and needs `data.read` for that environment. '
+      + 'fetch one record by key, or run FetchXML. Read-only and needs `data.read` for that environment; '
+      + 'resolving the entity set also reads `metadata.read`. '
       + 'Use dv_metadata_read for table structure and dv_write for changes.',
     parameters: {
       type: 'object',
@@ -57,7 +132,7 @@ export function register(ctx, runtime) {
     },
     async execute(args, exec) {
       const { key, env } = await runtime.findEnv(args)
-      const set = setOf(args.entity)
+      const set = await resolveEntitySet(runtime, key, env, args.entity, { signal: exec?.signal, tool: 'dv_query' })
       const top = Math.max(1, Math.min(Number(args.top ?? 25) || 25, 500))
       const signal = exec?.signal
 
@@ -89,16 +164,19 @@ export function register(ctx, runtime) {
       }
 
       if (args.action === 'sample') {
+        const select = args.select
+          ? await verifyColumns(runtime, key, env, args.entity, args.select, signal)
+          : await sampleColumns(runtime, key, env, args.entity, signal)
         const { value, truncated } = await runtime.gateway.getAll(key, env, set, {
           query: {
+            $select: select,
             ...(args.filter ? { $filter: args.filter } : {}),
-            ...(args.select ? { $select: args.select } : {}),
           },
           maxRecords: Math.min(top, 100),
           signal,
           tool: 'dv_query',
         })
-        return textOut(`${value.length} 条（最多 ${Math.min(top, 100)}）${truncated ? '（已截断）' : ''}\n${json(value)}`)
+        return textOut(`${value.length} 条（最多 ${Math.min(top, 100)}，列：${select}）${truncated ? '（已截断）' : ''}\n${json(value)}`)
       }
 
       if (args.action === 'fetchxml') {
@@ -164,9 +242,17 @@ export function register(ctx, runtime) {
           signal,
           tool: 'dv_query',
         })
+        const notes = []
+        if (page.remainingInPage > 0) {
+          notes.push(
+            `本页共 ${page.pageSize} 行，按本次上限只返回前 ${page.value.length} 行；剩余 ${page.remainingInPage} 行无法从「下一页」取回（下一页从本页之后开始），请加大 top 或缩小 select 后重取整页。`,
+          )
+        }
+        if (!page.nextLink) notes.push('这是最后一页。')
         return textOut(
-          `${page.value.length} 条${page.nextLink ? '' : '（最后一页）'}\n${json(page.value)}`
-          + `${page.nextLink ? `\n下一页：${page.nextLink}` : ''}`,
+          `${page.value.length} 条\n${json(page.value)}`
+          + (page.nextLink ? `\n下一页：${page.nextLink}` : '')
+          + (notes.length ? `\n${notes.join('\n')}` : ''),
         )
       }
 
@@ -176,7 +262,7 @@ export function register(ctx, runtime) {
         const response = await runtime.gateway.request(key, env, {
           path: `${set}(${recordKey})`,
           query: {
-            ...(args.select ? { $select: args.select } : {}),
+            ...(args.select ? { $select: await verifyColumns(runtime, key, env, args.entity, args.select, signal) } : {}),
             ...(args.expand ? { $expand: args.expand } : {}),
           },
           capability: 'data.read',
@@ -188,7 +274,7 @@ export function register(ctx, runtime) {
 
       const { value, truncated, nextLink } = await runtime.gateway.getAll(key, env, set, {
         query: {
-          ...(args.select ? { $select: args.select } : {}),
+          ...(args.select ? { $select: await verifyColumns(runtime, key, env, args.entity, args.select, signal) } : {}),
           ...(args.filter ? { $filter: args.filter } : {}),
           ...(args.orderby ? { $orderby: args.orderby } : {}),
           ...(args.expand ? { $expand: args.expand } : {}),

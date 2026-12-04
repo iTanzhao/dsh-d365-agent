@@ -98,8 +98,17 @@ async function mergeCasts(runtime, key, env, entity, signal, rows, needs) {
         tool: 'dv_diff',
       })
       data = reply?.data
-    } catch {
-      return // a cast the table does not have simply contributes nothing
+    } catch (error) {
+      // A cast the table does not have answers 400/404 and simply contributes
+      // nothing. Anything else (429, timeout, 5xx) means the comparison is
+      // incomplete and must not read as "no differences".
+      if (!/^Dataverse 返回 (400|404)/.test(String(error?.message ?? ''))) {
+        throw new DvError(`读取 ${cast} 元数据失败，比较不完整：${error?.message ?? error}`, {
+          code: 'diff-incomplete',
+          hint: '重试；若持续失败，先用 dv_metadata_read 确认该表的属性可读。',
+        })
+      }
+      return
     }
     for (const row of data?.value ?? []) {
       const name = String(row.LogicalName ?? '').toLowerCase()

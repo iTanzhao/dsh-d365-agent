@@ -2,6 +2,28 @@
 
 # 变更记录
 
+## 0.4.3（alpha）— 2026-12-04
+
+### 写入语义、分页与能力诚实
+
+- **`update` 不能再创建记录。** `dv_write action=update` 发送 `If-Match: *`，记录不存在时返回 `record-not-found`，而不是悄悄 upsert 后仍报「已更新」；`action=upsert` 改用平台原生的按键 PATCH，并说明平台实际是创建还是更新。
+- **`upsert` 报真实结果。** 旧实现 GET 后 POST，即使平台新建的记录没有采用请求里的键，也照样打印该键；原生 PATCH 使用 URL 里的键。
+- **移除环境就真的移除了。** `dv_env action=remove` 现在遵守确认（取消则环境保留），确认后清除本机凭据、失效缓存 token、作废该环境的待执行计划——与设置页删除一致。
+- **导入未确认就报未知。** 步骤没有返回作业 id、或作业超时仍未结束，流水线以 `import-pending` 停止并给出 importId，不再继续报「导入完成」。
+- **分页不再假装完整。** `getPage` 保留续页链接，并说明本页被本次上限截掉了多少行；`dv_delete` 条件匹配与 CSV 导出改为追页，读不全就拒绝或明确标注；JSON 截断说明省略了多少字符，且截断部分不在「下一页」里。
+- **`dv_diff` 比较不了就报错。** 只忽略「这张表没有该类型」的 400/404；限流、超时、5xx 一律报「比较不完整」。
+- **实体集由元数据解析。** `opportunity → opportunities` 现在可行：一次 `EntityDefinitions` 查询并缓存，不再靠加 `s` 猜；`dv_query`/`dv_write`/`dv_delete`/`dv_access`/`dv_attachment`/`dv_import export` 全部改用它。
+- **`role.admin` 成为正式操作类。** `dv_security` 的读取原本请求一个不存在的类；第 16 个操作类已进矩阵，默认关闭。
+- **现在能删列和删表了。** `dv_metadata_write` 增加 `plan-delete-attribute` 与 `plan-delete-entity`（仍是计划 → 确认 → 执行）；删除后整体发布（`PublishAllXml`），因为按实体限定的发布指向的表已经不存在。
+- **显示名按你的语言返回。** `dv_metadata_read` 依次按 `D365_AGENT_DISPLAY_LANGUAGE`、`displayLanguage`、1033 解析 `DisplayName`/`Label`，不再永远给英文；选项集的值也一并处理。
+- **未知列在请求发出前就被点名。** `dv_query` 用表的元数据核对 `$select`，未知列报 `column-not-found` 并列出名字；文件/图片列提示改用 `dv_attachment`。
+- **`sample` 返回能读的列。** 不传 `select` 时给主键加少量列，而不是表的全部几十列（note 表专门取 `subject/notetext/filename/mimetype/createdon`）。
+- **`read_page` 覆盖大列表。** `dv_metadata_read`、`dv_job list`、`dv_diag trace` 都接受上一页返回的链接继续翻页；链接仍由网关校验是否属于该环境。
+
+### 质量
+
+- 31 个测试通过，含实体集元数据解析与缓存用例。
+
 ## 0.4.2（alpha）— 2026-12-04
 
 ### 技能：社区目录与面向使用者的指南

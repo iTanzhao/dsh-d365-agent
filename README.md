@@ -46,7 +46,7 @@ dv_env action=set-permission environment=dev capability=data.write enabled=true
 ```
 
 - Default on: `data.read`, `metadata.read`, `ops.read`.
-- Default off: every write class — `data.write`, `data.delete`, `data.access`, `metadata.write`, `webresource.write`, `solution.write`, `security.write`, `message.invoke`, `workflow.write`, `plugin.write`, `ops.write`, `data.migrate`.
+- Default off: every write class — `data.write`, `data.delete`, `data.access`, `metadata.write`, `webresource.write`, `solution.write`, `security.write`, `message.invoke`, `workflow.write`, `plugin.write`, `ops.write`, `data.migrate` — plus `role.admin`, which `dv_security` reads need.
 - Secrets go to `secrets.json` (mode 0600); `config.json` only references them. Environment variables `D365_<ENV>_<KIND>` take precedence (useful for CI).
 - Auth: application user + client secret (client credentials). No delegated or on-behalf-of sign-in in this version.
 
@@ -83,7 +83,7 @@ Skill files are plain text: they can only produce instructions, they cannot add 
 | `dv_webresource` | webresource.write | Create / update web resources |
 | `dv_translate` | metadata.read / metadata.write | Localized display names by language, then publish |
 | `dv_solution` | solution.write | Solutions, components, publish, export / import |
-| `dv_security` | security.write | Roles, teams, members, privileges |
+| `dv_security` | security.write (reads: role.admin) | Roles, teams, members, privileges |
 | `dv_invoke` | per-message mapping | Single-message escape hatch; unregistered messages are refused |
 | `dv_duplicate` | data.read / data.write | Duplicate rules, duplicate check, merge |
 | `dv_attachment` | data.read / data.write / data.delete | Note attachments and file/image columns: list / download / upload / delete |

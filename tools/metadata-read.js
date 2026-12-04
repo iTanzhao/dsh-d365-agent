@@ -18,6 +18,50 @@ function labelOf(value) {
   return preferred?.Label
 }
 
+/**
+ * Which language to show.
+ *
+ * Metadata comes back with every language the organization has. Showing 1033
+ * hides the label a Chinese admin actually sees in the UI, so prefer the
+ * language the person selected: `D365_AGENT_DISPLAY_LANGUAGE` when set, the
+ * configured `displayLanguage`, and only then 1033 (the base language fallback
+ * Dataverse itself uses). Returning the label with the chosen language is
+ * honest; synthesising a `UserLocalizedLabel` would claim a preference the org
+ * does not have.
+ */
+function display(locale) {
+  if (locale) {
+    return (value) => {
+      const labels = value?.LocalizedLabels ?? []
+      return labels.find((item) => item.LanguageCode === locale)?.Label ?? labelOf(value)
+    }
+  }
+  return labelOf
+}
+
+/** A one-line note naming the language the display names were resolved in. */
+function languageNote(locale) {
+  return locale ? `（显示名语言 ${locale}）` : '（显示名按默认语言）'
+}
+
+/** The line that tells a caller how to fetch the next page. */
+function nextPageNote(link) {
+  return link ? `\n\n下一页 read_page: ${link}` : ''
+}
+
+/** Replace DisplayName/Label values in a response tree, in place, keeping the raw shape. */
+function applyDisplayNames(data, pick) {
+  if (!data || typeof data !== 'object') return data
+  if (Array.isArray(data)) {
+    for (const item of data) applyDisplayNames(item, pick)
+    return data
+  }
+  if (data.DisplayName) data.DisplayName = pick(data.DisplayName)
+  if (data.Label) data.Label = pick(data.Label)
+  if (data.OptionSet?.Options) applyDisplayNames(data.OptionSet.Options, pick)
+  return data
+}
+
 function escape(value) {
   return String(value).replace(/'/g, "''")
 }
@@ -42,6 +86,7 @@ export function register(ctx, runtime) {
         filter: { type: 'string', description: 'OData $filter, e.g. "IsCustomEntity eq true".' },
         select: { type: 'string', description: 'Comma-separated properties; defaults per resource.' },
         top: { type: 'integer', description: 'Row cap (default 200).' },
+        read_page: { type: 'string', description: 'Continue from the `@odata.nextLink` a previous call returned (do not edit it).' },
         environment: { type: 'string', description: 'Environment key; the default is used when omitted.' },
       },
     },
@@ -60,6 +105,19 @@ export function register(ctx, runtime) {
       const { key, env } = await runtime.findEnv(args)
       const top = Math.min(Number(args.top ?? 200) || 200, 1000)
       const signal = exec?.signal
+      const displayLanguage = Number(process.env.D365_AGENT_DISPLAY_LANGUAGE ?? runtime.config?.displayLanguage ?? 0) || undefined
+      const pick = display(displayLanguage)
+      // Continuation: `@odata.nextLink` from a previous page. Only a link minted
+      // by this environment is accepted (checked inside gatePage).
+      if (exec?.readPage) {
+        const page = await runtime.gateway.getPage(key, env, exec.readPage, {
+          capability: 'metadata.read',
+          signal,
+          tool: 'dv_metadata_read',
+        })
+        applyDisplayNames(page.value, pick)
+        return textOut(`${page.value.length} 行${page.nextLink ? '（还有下一页）' : '（最后一页）'}\n${json(page.value)}${nextPageNote(page.nextLink)}`)
+      }
       // Metadata rows answer only equality filters; a `contains` here would come
       // back as a 501 that reads like "this API is disabled", which sends people
       // looking at the wrong problem. Refuse locally with the actual rule.
@@ -94,7 +152,8 @@ export function register(ctx, runtime) {
           tool: 'dv_metadata_read',
         })
         const value = response.data?.value ?? []
-        return textOut(`${value.length} 张表\n${json(value.map((row) => ({ ...row })))}`)
+        applyDisplayNames(value, pick)
+        return textOut(`${value.length} 张表${languageNote(displayLanguage)}\n${json(value)}`)
       }
 
       if (!args.entity) {
@@ -112,6 +171,7 @@ export function register(ctx, runtime) {
             signal,
             tool: 'dv_metadata_read',
           })
+          applyDisplayNames(response.data, pick)
           return textOut(json(response.data))
         }
         const { value, truncated } = await page(`EntityDefinitions(LogicalName='${escape(entity)}')/Attributes`, {
@@ -119,7 +179,8 @@ export function register(ctx, runtime) {
           ...(args.filter ? { $filter: args.filter } : {}),
           $orderby: 'LogicalName',
         })
-        return textOut(`${value.length} 个列${truncated ? '（已截断）' : ''}\n${json(value.map((row) => ({ ...row, display: labelOf(row.DisplayName) })))}`)
+        applyDisplayNames(value, pick)
+        return textOut(`${value.length} 个列${truncated ? '（已截断）' : ''}${languageNote(displayLanguage)}\n${json(value)}`)
       }
 
       if (args.resource === 'forms') {
@@ -147,7 +208,8 @@ export function register(ctx, runtime) {
             signal,
             tool: 'dv_metadata_read',
           })
-          return textOut(json(response.data))
+          applyDisplayNames(response.data, pick)
+          return textOut(`${json(response.data)}\n${languageNote(displayLanguage)}`)
         }
         if (!args.attribute) {
           throw new DvError('option_sets 需要 name（全局选项集）或 entity+attribute（本地选项集）。', { code: 'bad-args' })
@@ -159,7 +221,8 @@ export function register(ctx, runtime) {
           signal,
           tool: 'dv_metadata_read',
         })
-        return textOut(json(response.data))
+        applyDisplayNames(response.data, pick)
+        return textOut(`${json(response.data)}\n${languageNote(displayLanguage)}`)
       }
 
       if (args.resource === 'relationships') {

@@ -2,6 +2,28 @@
 
 # Changelog
 
+## 0.4.3 (alpha) — 2026-12-04
+
+### Write semantics, paging and capability honesty
+
+- **`update` can no longer create.** `dv_write action=update` sends `If-Match: *`; a missing row is a `record-not-found` error instead of an upsert that the card called "updated". `action=upsert` now uses the platform's native key PATCH and reports whether the platform created or updated the row.
+- **`upsert` reports what actually happened.** The old GET-then-POST path printed the requested key even when the created row ignored it; the native PATCH keeps the key from the URL.
+- **A removed environment is really removed.** `dv_env action=remove` honours the confirmation (cancelling keeps the environment), then clears saved secrets, invalidates the cached token and cancels its pending plans — the same cleanup the settings page performs.
+- **An unconfirmed import is reported as unknown.** A step with no job id, or a job still running after the timeout, stops the pipeline with `import-pending` and the import id, instead of continuing to "导入完成".
+- **Pages stop looking complete when they are not.** `getPage` keeps the next link and reports rows cut from the page by the caller's budget; `dv_delete` filter matching and CSV export follow pages and refuse/report incomplete results; truncated JSON says how much was omitted and that the cut is not the next page.
+- **`dv_diff` fails loudly when it cannot compare.** Only "this table has no such cast" 400/404 answers are ignored; rate limits, timeouts and 5xx now report an incomplete comparison.
+- **Entity sets are resolved from metadata.** `opportunity → opportunities` works, via one cached `EntityDefinitions` lookup instead of an `s` guess; `dv_query`/`dv_write`/`dv_delete`/`dv_access`/`dv_attachment`/`dv_import export` all use it.
+- **`role.admin` is a real capability.** `dv_security` reads asked for a class that did not exist; the 16th class is now in the matrix, off by default.
+- **Deleting a column or a table is now possible.** `dv_metadata_write` gained `plan-delete-attribute` and `plan-delete-entity` (still plan → confirm → execute); deletions publish wholesale (`PublishAllXml`), because a scoped publish names an entity that no longer exists.
+- **Display names come back in your language.** `dv_metadata_read` resolves `DisplayName`/`Label` by `D365_AGENT_DISPLAY_LANGUAGE`, then `displayLanguage`, then 1033 — instead of always 1033. Option-set values are included.
+- **Unknown columns are named before the request leaves.** `dv_query` verifies `$select` against the table's metadata and reports `column-not-found` with the unknown names; file/image columns point at `dv_attachment`.
+- **`sample` returns readable columns.** Without `select` it shows the primary key plus a small slice instead of every column the table has (notes get `subject/notetext/filename/mimetype/createdon`).
+- **`read_page` reaches the big lists.** `dv_metadata_read`, `dv_job list` and `dv_diag trace` accept the next-page link a previous call returned; the link is still pinned to the environment inside the gateway.
+
+### Quality
+
+- 31 tests pass, including metadata-based entity-set resolution and the cache.
+
 ## 0.4.2 (alpha) — 2026-12-04
 
 ### Skills: a community folder and a user-facing guide

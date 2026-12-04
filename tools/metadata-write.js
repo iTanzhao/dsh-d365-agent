@@ -12,7 +12,7 @@ import { assertCapability } from '../lib/policy.js'
 import { cancelPlan, claimPlan, createPlan, finishPlan, listPlans, loadPlan } from '../lib/plans.js'
 import { textOut } from '../lib/tool-runtime.js'
 
-const ACTIONS = ['plan-add-attribute', 'plan-update-attribute', 'plan-add-options', 'plan-update-entity', 'plan-view-columns', 'plan-create-entity', 'plan-create-relationship', 'list', 'show', 'execute', 'cancel']
+const ACTIONS = ['plan-add-attribute', 'plan-update-attribute', 'plan-add-options', 'plan-update-entity', 'plan-view-columns', 'plan-create-entity', 'plan-create-relationship', 'plan-delete-attribute', 'plan-delete-entity', 'list', 'show', 'execute', 'cancel', 'apply']
 const TYPE_MAP = {
   string: { odata: 'StringAttributeMetadata', extra: (args) => ({ MaxLength: clamp(args.maxLength ?? 100, 1, 4000) }) },
   memo: { odata: 'MemoAttributeMetadata', extra: (args) => ({ MaxLength: clamp(args.maxLength ?? 2000, 1, 1048576) }) },
@@ -132,6 +132,10 @@ function describeOps(plan) {
         return op.relationshipType === 'n:n'
           ? `${index + 1}. 新建 N:N 关系 ${op.schemaName}（${op.entity} ↔ ${op.relatedEntity}，交集表 ${op.intersectEntityName}）`
           : `${index + 1}. 新建 1:N 关系 ${op.schemaName}（${op.entity}.${op.lookupSchemaName} → ${op.relatedEntity}）`
+      case 'delete-attribute':
+        return `${index + 1}. 删除列 ${op.entity}.${op.attribute}（数据不可恢复）`
+      case 'delete-entity':
+        return `${index + 1}. 删除表 ${op.entity}（含其数据与关系，不可恢复）`
       default:
         return `${index + 1}. ${op.op}`
     }
@@ -143,8 +147,8 @@ export function register(ctx, runtime) {
   return ctx.tools.register({
     name: 'dv_metadata_write',
     description:
-      'Change Dataverse structure: create tables and relationships, add/update columns, add option values, rename tables, edit view columns. '
-      + 'Every change is prepared as a plan and applied only after confirmation in execute (plans expire in 10 minutes). '
+      'Change Dataverse structure: create tables and relationships, add/update/delete columns, add option values, rename tables, edit view columns, delete tables. '
+      + 'Every change is prepared as a plan and applied only after confirmation in execute (plans expire in 10 minutes); deletions publish wholesale. '
       + 'Needs `metadata.write` (and `solution.write` when you pass publish; table and relationship creation always publish). '
       + 'Read the structure with dv_metadata_read first.',
     parameters: {
@@ -338,6 +342,20 @@ export function register(ctx, runtime) {
         return makePlan([op], `将新建 1:N 关系：${schemaName}\n${entity}.${lookupSchemaName} → ${relatedEntity}\n提示：关系创建会自动发布两侧实体；发布后查找列才能出现在表单/视图里。`)
       }
 
+      if (args.action === 'plan-delete-attribute') {
+        assertCapability(config.policy, key, 'metadata.write')
+        const entity = assertEntityName(args.entity)
+        const attribute = String(args.attribute ?? '').trim().toLowerCase()
+        if (!attribute) throw new DvError('需要 attribute（要删除的列逻辑名）。', { code: 'bad-args' })
+        return makePlan([{ op: 'delete-attribute', entity, attribute }], `将删除列：${entity}.${attribute}\n风险：列上的数据随列一起删除，恢复只能重建（数据不可逆）；依赖该列的视图/表单/业务规则可能失效。\n发布后立即生效。`)
+      }
+
+      if (args.action === 'plan-delete-entity') {
+        assertCapability(config.policy, key, 'metadata.write')
+        const entity = assertEntityName(args.entity)
+        return makePlan([{ op: 'delete-entity', entity }], `将删除表：${entity}\n风险：表内所有记录、关系、视图、表单一起删除，不可恢复；引用该表的查找列会失效。\n删除后发布，发布前请让业务方确认。`)
+      }
+
       if (args.action === 'list') {
         const top = Math.min(Number(args.top ?? 10) || 10, 100)
         const plans = await listPlans(runtime, { kind: 'metadata' })
@@ -368,7 +386,7 @@ export function register(ctx, runtime) {
         return textOut(`计划 ${plan.id} 已作废（原状态：${plan.status}，当前：${closed.status}）。`)
       }
 
-      if (args.action === 'execute') {
+      if (args.action === 'execute' || args.action === 'apply') {
         const plan = await loadPlanChecked(runtime, args.planId)
         assertCapability(config.policy, key, 'metadata.write')
         // Creating a table or a relationship also publishes: the platform only
@@ -394,17 +412,33 @@ export function register(ctx, runtime) {
           }
           let published = false
           if (args.publish !== false) {
-            const entitySet = new Set(claimed.payload.ops.map((op) => op.entity))
-            const xml = `<importexportxml>${[...entitySet].map((entity) => `<entities><entity>${entity}</entity></entities>`).join('')}</importexportxml>`
-            await runtime.gateway.request(key, env, {
-              method: 'POST',
-              path: 'PublishXml',
-              body: { ParameterXml: xml },
-              capability: 'solution.write',
-              signal,
-              tool: 'dv_metadata_write',
-              planId: claimed.id,
-            })
+            // Deletions are published wholesale: the entity named in a scoped
+            // PublishXml is already gone, so the scoped form fails. PublishAllXml
+            // is heavier but is the only correct shape after a delete.
+            const deletions = claimed.payload.ops.some((op) => op.op === 'delete-attribute' || op.op === 'delete-entity')
+            if (deletions) {
+              await runtime.gateway.request(key, env, {
+                method: 'POST',
+                path: 'PublishAllXml',
+                body: {},
+                capability: 'solution.write',
+                signal,
+                tool: 'dv_metadata_write',
+                planId: claimed.id,
+              })
+            } else {
+              const entitySet = new Set(claimed.payload.ops.map((op) => op.entity))
+              const xml = `<importexportxml>${[...entitySet].map((entity) => `<entities><entity>${entity}</entity></entities>`).join('')}</importexportxml>`
+              await runtime.gateway.request(key, env, {
+                method: 'POST',
+                path: 'PublishXml',
+                body: { ParameterXml: xml },
+                capability: 'solution.write',
+                signal,
+                tool: 'dv_metadata_write',
+                planId: claimed.id,
+              })
+            }
             published = true
           }
           await finishPlan(runtime, claimed, 'executed', { applied, published })
@@ -429,6 +463,28 @@ async function loadPlanChecked(runtime, planId) {
 
 async function applyOp(runtime, ctx, key, env, op, signal, planId) {
   const gateway = runtime.gateway
+  if (op.op === 'delete-attribute') {
+    await gateway.request(key, env, {
+      method: 'DELETE',
+      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')/Attributes(LogicalName='${escape(op.attribute)}')`,
+      capability: 'metadata.write',
+      signal,
+      tool: 'dv_metadata_write',
+      planId,
+    })
+    return
+  }
+  if (op.op === 'delete-entity') {
+    await gateway.request(key, env, {
+      method: 'DELETE',
+      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')`,
+      capability: 'metadata.write',
+      signal,
+      tool: 'dv_metadata_write',
+      planId,
+    })
+    return
+  }
   if (op.op === 'add-attribute') {
     const spec = TYPE_MAP[op.type]
     const body = {

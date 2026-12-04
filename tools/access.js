@@ -9,17 +9,10 @@ import { DvError } from '../lib/errors.js'
 import { assertRecordKey } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
 import { textOut } from '../lib/tool-runtime.js'
+import { resolveEntitySet } from '../lib/entity-set.js'
 
 const ACTIONS = ['grant', 'modify', 'revoke', 'assign', 'check']
 const RIGHTS = ['ReadAccess', 'WriteAccess', 'AppendAccess', 'AppendToAccess', 'CreateAccess', 'DeleteAccess', 'ShareAccess', 'AssignAccess']
-
-function setOf(entity) {
-  const entityName = String(entity ?? '').trim()
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(entityName)) {
-    throw new DvError(`无效的表名：${entity}`, { code: 'bad-entity' })
-  }
-  return /s$/i.test(entityName) ? entityName : `${entityName}s`
-}
 
 function parseMask(accessMask) {
   const list = Array.isArray(accessMask) ? accessMask : String(accessMask ?? '').split(/[,\s]+/)
@@ -66,7 +59,8 @@ export function register(ctx, runtime) {
     name: 'dv_access',
     description:
       'Record-level access: grant or modify share, revoke share, or assign a record to another user/team. '
-      + 'Needs `data.access` and always shows a confirmation card naming the principal and rights. '
+      + 'Needs `data.access` and always shows a confirmation card naming the principal and rights; '
+      + 'resolving the entity set also reads `metadata.read`. '
       + 'Roles and privilege grants are dv_security; deleting records is dv_delete.',
     parameters: {
       type: 'object',
@@ -97,7 +91,7 @@ export function register(ctx, runtime) {
       const { key, env } = await runtime.findEnv(args)
       const config = await runtime.cfg()
       assertCapability(config.policy, key, 'data.access')
-      const set = setOf(args.entity)
+      const set = await resolveEntitySet(runtime, key, env, args.entity, { tool: 'dv_access' })
       const recordId = assertRecordKey(args.id)
       const principalId = String(args.principalId ?? '').trim()
       if (!/^[0-9a-fA-F-]{36}$/.test(principalId)) {

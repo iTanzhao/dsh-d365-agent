@@ -148,8 +148,10 @@ The three are orthogonal and all are required. Identity is "what Dataverse allow
 | `data.access` | Share and assign | GrantAccess, ModifyAccess, RevokeAccess, Assign | Off | High |
 | `metadata.read` | View table structure | Tables, columns, relationships, forms, views, option sets | On | Low |
 | `metadata.write` | Change table structure/forms/views | Column add/change, option values, view columns, formxml | Off | High |
+| `webresource.write` | Change web resources | Create/update executable content (JS/HTML/CSS) | Off | High |
 | `solution.write` | Solutions and publishing | Create/change solutions, add/remove components, publish, import/export | Off | High |
 | `security.write` | Security configuration | Roles, teams, members, privilege sets | Off | High |
+| `role.admin` | View security details | Role members, privilege sets, a user's roles | Off | Low |
 | `message.invoke` | Invoke platform messages | Unclassified action/function | Off | Per message |
 | `workflow.write` | Automation switches | Activate/deactivate workflows, business rules | Off | High |
 | `plugin.write` | Plug-in registration | Add/change/remove and enable/disable steps and images | Off | High |
@@ -256,7 +258,7 @@ The full tool list, arguments and measured results are in the tool table of `REA
 | `dv_metadata_read` | Read any metadata resource | `metadata.read` | Yes | No |
 | `dv_metadata_write` | Columns, option values, view columns, forms, entities, relationships, keys | `metadata.write` | Yes | Yes + impact analysis |
 | `dv_solution` | Create/change/list solutions, add/remove components, publish, import/export | `solution.write` | Yes | Yes |
-| `dv_security` | Roles, teams, members, privilege sets, field security | `security.write` | Yes | Yes |
+| `dv_security` | Roles, teams, members, privilege sets, field security | `security.write` (reads: `role.admin`) | Yes | Yes |
 | `dv_invoke` | Any action/function | Per message mapping | No | Yes if mapped to a write class |
 | `dv_job` | Async job list, detail, cancel (first P1 item, implemented) | `ops.read` / `ops.write` | Yes | Cancel does |
 | `dv_diag` | Trace logs, failed-job summary, tracing-switch hint (implemented) | `ops.read` | Yes | No |

@@ -84,15 +84,23 @@ async function entityInfo(runtime, key, env, entity, signal) {
 }
 
 async function matching(runtime, key, env, set, idName, filter, top, signal) {
-  const response = await runtime.gateway.request(key, env, {
-    path: set,
-    query: { $select: idName, $filter: filter, $top: top },
-    capability: 'data.read',
+  // Follow pages instead of a single `$top` request: a server-side page size
+  // smaller than our budget used to return a short list that looked complete,
+  // and the caller then deleted "all" of them.
+  const page = await runtime.gateway.getAll(key, env, set, {
+    query: { $select: idName, $filter: filter },
+    maxRecords: top,
     signal,
     tool: 'dv_delete',
   })
-  const rows = Array.isArray(response?.data?.value) ? response.data.value : []
-  return rows.map((row) => row?.[idName]).filter(Boolean)
+  const ids = page.value.map((row) => row?.[idName]).filter(Boolean)
+  if (page.truncated || ids.length !== page.value.length) {
+    throw new DvError(`按条件读回的记录不完整：最多只取到 ${top} 条。`, {
+      code: 'filter-too-large',
+      hint: '收窄 filter 或调高 max（上限 5000），重新生成计划；不要用不完整的清单删除。',
+    })
+  }
+  return ids
 }
 
 export function register(ctx, runtime) {
@@ -102,7 +110,7 @@ export function register(ctx, runtime) {
       'Delete records: by explicit ids (at most 1000, one confirmation), or by a filter through the plan flow '
       + '(`plan-filter` returns a preview with count and sample ids; `execute` re-evaluates the filter and deletes, '
       + '`max` capped at 5000 by default). Cascades follow each relationship\'s cascade setting, so related rows may '
-      + 'be removed too. Needs `data.delete`.',
+      + 'be removed too. Needs `data.delete`; resolving the entity set also reads `metadata.read`.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -141,7 +149,7 @@ export function register(ctx, runtime) {
       if (args.action === 'plan-filter') return planFilter({ runtime, key, env, args, exec })
       if (args.action === 'execute') return executePlan({ runtime, key, env, args, exec })
 
-      const set = setOf(args.entity)
+      const set = await resolveEntitySet(runtime, key, env, args.entity, { signal: exec?.signal, tool: 'dv_delete' })
 
       const listed = args.action === 'ids' ? (args.ids ?? []) : [args.id]
       const ids = listed.filter((value) => value !== undefined && value !== null).map(assertRecordKey)

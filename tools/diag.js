@@ -53,6 +53,7 @@ export function register(ctx, runtime) {
         correlationId: { type: 'string', description: 'For trace: filter one request by its correlation id.' },
         hours: { type: 'number', description: 'Look-back window in hours (default 6 for trace, 24 for summary; max 168).' },
         top: { type: 'integer', description: 'For trace: rows to return (1-200, default 20).' },
+        read_page: { type: 'string', description: 'For trace: continue from the next-page link a previous call returned (do not edit it).' },
         environment: { type: 'string', description: 'Environment key; the default is used when omitted.' },
       },
     },
@@ -72,6 +73,37 @@ export function register(ctx, runtime) {
       const config = await runtime.cfg()
       assertCapability(config.policy, key, 'ops.read')
       const action = String(args.action ?? 'trace')
+
+      if (action === 'trace' && exec?.readPage) {
+        const page = await runtime.gateway.getPage(key, env, exec.readPage, {
+          capability: 'ops.read',
+          signal: exec?.signal,
+          tool: 'dv_diag',
+        })
+        const logs = page.value
+        return textOut([
+          `环境 ${key}：本页 ${logs.length} 条插件跟踪`,
+          table(logs.map((log) => ({
+            id: log.plugintracelogid,
+            time: log.createdon,
+            type: firstLine(log.typename, 40),
+            message: log.messagename,
+            entity: log.primaryentity,
+            mode: MODES[log.mode] ?? log.mode,
+            ms: log.performanceexecutionduration,
+            exception: log.exceptiondetails ? firstLine(log.exceptiondetails, 60) : '',
+          })), [
+            { key: 'time', label: '时间' },
+            { key: 'type', label: '类型' },
+            { key: 'message', label: '消息' },
+            { key: 'entity', label: '实体' },
+            { key: 'mode', label: '方式' },
+            { key: 'ms', label: '耗时ms' },
+            { key: 'exception', label: '异常' },
+          ]),
+          page.nextLink ? `\n下一页 read_page: ${page.nextLink}` : '\n这是最后一页。',
+        ].join('\n'))
+      }
 
       if (action === 'trace') {
         const hours = Math.min(Math.max(Number(args.hours ?? 6) || 6, 0.1), 168)

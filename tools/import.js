@@ -17,6 +17,7 @@ import { DvError } from '../lib/errors.js'
 import { assertEntityName, json, table } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
 import { claimPlan, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
+import { resolveEntitySet } from '../lib/entity-set.js'
 import { textOut } from '../lib/tool-runtime.js'
 
 const ACTIONS = ['plan-import', 'execute', 'status', 'export']
@@ -104,7 +105,7 @@ function jobIdOf(response) {
   return response?.data?.AsyncOperationId ?? response?.data?.asyncoperationid
 }
 
-async function runStep(runtime, key, env, step, signal) {
+async function runStep(runtime, key, env, step, context, signal) {
   const response = await call(runtime, key, env, {
     method: 'POST',
     path: step.path,
@@ -114,9 +115,23 @@ async function runStep(runtime, key, env, step, signal) {
     signal,
   })
   const jobId = jobIdOf(response)
-  if (!jobId) return null
+  // No job id, or a job still running after the timeout: the step's outcome is
+  // unknown. Continuing anyway used to end with "导入完成" while the platform
+  // was still working; stop here and say so instead.
+  if (!jobId) {
+    throw new DvError(`未确认「${step.label}」完成：平台没有返回作业 id，导入状态未知。`, {
+      code: 'import-pending',
+      hint: `不要重复执行同一计划。用 dv_import action=status importId=${context.importId} 查看是否真的导入了。`,
+    })
+  }
   const job = await waitJob(runtime, key, env, jobId, signal)
-  if (job && job.statuscode !== 30) {
+  if (!job) {
+    throw new DvError(`「${step.label}」在 ${Math.round(JOB_TIMEOUT_MS / 1000)} 秒内没有完成，导入状态未知。`, {
+      code: 'import-pending',
+      hint: `用 dv_import action=status importId=${context.importId} 查看进度；不要重复执行同一计划。`,
+    })
+  }
+  if (job.statuscode !== 30) {
     throw new DvError(`${step.label} 失败：${job.friendlymessage || `状态码 ${job.statuscode}`}`, {
       code: 'import-step-failed',
       hint: '用 dv_import action=status 看该 importId 的逐行失败原因；未成功的记录没有写入。',
@@ -198,9 +213,10 @@ async function executePipeline(runtime, key, env, plan, signal) {
   const fileId = file?.data?.importfileid
   if (!fileId) throw new DvError('创建导入文件失败。', { code: 'import-create-failed' })
 
-  await runStep(runtime, key, env, { label: '解析(ParseImport)', path: `imports(${importId})/Microsoft.Dynamics.CRM.ParseImport`, body: {} }, signal)
-  await runStep(runtime, key, env, { label: '转换(TransformImport)', path: 'TransformImport', body: { ImportId: importId } }, signal)
-  await runStep(runtime, key, env, { label: '导入记录(ImportRecordsImport)', path: `imports(${importId})/Microsoft.Dynamics.CRM.ImportRecordsImport`, body: {} }, signal)
+  const context = { importId }
+  await runStep(runtime, key, env, { label: '解析(ParseImport)', path: `imports(${importId})/Microsoft.Dynamics.CRM.ParseImport`, body: {} }, context, signal)
+  await runStep(runtime, key, env, { label: '转换(TransformImport)', path: 'TransformImport', body: { ImportId: importId } }, context, signal)
+  await runStep(runtime, key, env, { label: '导入记录(ImportRecordsImport)', path: `imports(${importId})/Microsoft.Dynamics.CRM.ImportRecordsImport`, body: {} }, context, signal)
 
   const fileRow = await call(runtime, key, env, {
     method: 'GET',
@@ -220,7 +236,8 @@ export function register(ctx, runtime) {
       'CSV import / export through the platform data-import engine: plan-import (preview, no write), '
       + 'execute (confirm, then ParseImport → TransformImport → ImportRecordsImport, counts reported), '
       + 'status (one import\'s file row and per-row failures), export (query to CSV). '
-      + 'Import writes business records, so it needs `data.write`; status/export need `data.read`.',
+      + 'Import writes business records, so it needs `data.write`; status/export need `data.read`; '
+      + 'resolving the entity set also reads `metadata.read`.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -376,21 +393,23 @@ export function register(ctx, runtime) {
       if (args.action === 'export') {
         assertCapability(config.policy, key, 'data.read')
         const entity = assertEntityName(args.entity)
-        const set = /s$/i.test(entity) ? entity : `${entity}s`
+        const set = await resolveEntitySet(runtime, key, env, entity, { signal, tool: 'dv_import' })
         const top = Math.min(Math.max(Number(args.top) || 500, 1), MAX_EXPORT)
         const query = {}
         if (args.select) query.$select = args.select
         if (args.filter) query.$filter = args.filter
         if (args.orderby) query.$orderby = args.orderby
-        query.$top = top
-        const response = await call(runtime, key, env, {
-          method: 'GET',
-          path: set,
+        // Follow pages: a single `$top` request silently returns a short result
+        // when the server's page size is smaller than the requested export.
+        const page = await runtime.gateway.getAll(key, env, set, {
           query,
+          maxRecords: top,
           capability: 'data.read',
           signal,
+          tool: 'dv_import',
         })
-        const rows = response?.data?.value ?? []
+        const rows = page.value
+        const incomplete = page.truncated
         const cells = new Set()
         for (const row of rows) {
           for (const name of Object.keys(row)) {
@@ -403,11 +422,14 @@ export function register(ctx, runtime) {
           return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
         }
         const csv = [columns.join(','), ...rows.map((row) => columns.map((name) => esc(row[name])).join(','))].join('\r\n')
+        const warning = incomplete
+          ? `\n注意：只导出了前 ${rows.length} 行（服务端还有更多，本次上限 ${top}）；结果不完整，请收窄 filter 或分批导出。`
+          : ''
         if (args.path) {
           await writeFile(args.path, csv, 'utf8')
-          return textOut(`已导出 ${rows.length} 行 × ${columns.length} 列到 ${args.path}`)
+          return textOut(`已导出 ${rows.length} 行 × ${columns.length} 列到 ${args.path}${warning}`)
         }
-        return textOut(`导出 ${rows.length} 行（未写文件，可直接保存或传 path）：\n${csv}`)
+        return textOut(`导出 ${rows.length} 行（未写文件，可直接保存或传 path）${warning}：\n${csv}`)
       }
 
       throw new DvError(`未知 action：${args.action}`, { code: 'bad-action', hint: `可用：${ACTIONS.join(', ')}。` })

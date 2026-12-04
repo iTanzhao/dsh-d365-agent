@@ -85,6 +85,7 @@ export function register(ctx, runtime) {
         },
         type: { type: 'integer', description: 'For list: operationtype, e.g. 10 workspace workflows, 13 bulk delete, 203 import solution.' },
         top: { type: 'integer', description: 'For list: rows to return (1-200, default 20).' },
+        read_page: { type: 'string', description: 'For list: continue from the next-page link a previous call returned (do not edit it).' },
         rationale: { type: 'string', description: 'For cancel: why the job is being abandoned; recorded in the audit log.' },
         environment: { type: 'string', description: 'Environment key; the default is used when omitted.' },
       },
@@ -104,6 +105,27 @@ export function register(ctx, runtime) {
       const { key, env } = await runtime.findEnv(args)
       const action = String(args.action ?? 'list')
       const config = await runtime.cfg()
+
+      if (action === 'list' && exec?.readPage) {
+        assertCapability(config.policy, key, 'ops.read')
+        const page = await runtime.gateway.getPage(key, env, exec.readPage, {
+          capability: 'ops.read',
+          signal: exec?.signal,
+          tool: 'dv_job',
+        })
+        const jobs = page.value.map(describeJob)
+        return textOut([
+          `环境 ${key}：本页 ${jobs.length} 个系统作业`,
+          table(jobs, [
+            { key: 'id', label: '作业 id' },
+            { key: 'type', label: '类型' },
+            { key: 'state', label: '状态' },
+            { key: 'name', label: '名称' },
+            { key: 'message', label: '消息' },
+          ]),
+          page.nextLink ? `\n下一页 read_page: ${page.nextLink}` : '\n这是最后一页。',
+        ].join('\n'))
+      }
 
       if (action === 'list') {
         assertCapability(config.policy, key, 'ops.read')

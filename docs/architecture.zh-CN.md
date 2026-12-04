@@ -148,8 +148,10 @@
 | `data.access` | 分享与分配 | GrantAccess、ModifyAccess、RevokeAccess、Assign | 关 | 高 |
 | `metadata.read` | 查看表结构 | 表、字段、关系、窗体、视图、选项集 | 开 | 低 |
 | `metadata.write` | 修改表结构/窗体/视图 | 字段增改、选项值、视图列、formxml | 关 | 高 |
+| `webresource.write` | 改 Web 资源 | JS/HTML/CSS 等可执行内容的增改 | 关 | 高 |
 | `solution.write` | 解决方案与发布 | 建改方案、增删组件、发布、导入导出 | 关 | 高 |
 | `security.write` | 安全配置 | 角色、团队、成员、权限组合 | 关 | 高 |
+| `role.admin` | 查看安全明细 | 角色成员、权限组合、用户角色 | 关 | 低 |
 | `message.invoke` | 调用平台消息 | 未归类 action/function | 关 | 按消息 |
 | `workflow.write` | 自动化开关 | 激活/停用工作流、业务规则 | 关 | 高 |
 | `plugin.write` | 插件注册 | 插件步骤、映像的增删改与启停 | 关 | 高 |
@@ -256,7 +258,7 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_metadata_read` | 任意元数据资源读取 | `metadata.read` | 是 | 否 |
 | `dv_metadata_write` | 字段、选项值、视图列、窗体、实体、关系、键 | `metadata.write` | 是 | 是 + 影响分析 |
 | `dv_solution` | 方案增改查、组件增删、发布、导入导出 | `solution.write` | 是 | 是 |
-| `dv_security` | 角色、团队、成员、权限组合、字段安全 | `security.write` | 是 | 是 |
+| `dv_security` | 角色、团队、成员、权限组合、字段安全 | `security.write`（读取需 `role.admin`） | 是 | 是 |
 | `dv_invoke` | 任意 action/function | 按消息映射 | 否 | 写类映射则要 |
 | `dv_job` | 异步作业列表、详情、取消（P1 首项，已实现） | `ops.read` / `ops.write` | 是 | 取消要 |
 | `dv_diag` | 跟踪日志、失败作业摘要、跟踪开关提示（已实现） | `ops.read` | 是 | 否 |

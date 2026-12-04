@@ -13,9 +13,10 @@
  * the application user and its roles: "connected" means a real request came
  * back, not that the URL parses.
  */
-import { CLOUDS, resolveEnvValue } from '../lib/auth.js'
-import { saveEnvironmentSecrets } from '../lib/config.js'
+import { CLOUDS, invalidateToken, resolveEnvValue } from '../lib/auth.js'
+import { removeEnvironmentSecrets, saveEnvironmentSecrets } from '../lib/config.js'
 import { describeMatrix } from '../lib/policy.js'
+import { cancelPlan, listPlans } from '../lib/plans.js'
 import { DvError } from '../lib/errors.js'
 import { json, kv, table } from '../lib/format.js'
 import { textOut } from '../lib/tool-runtime.js'
@@ -181,16 +182,34 @@ export function register(ctx, runtime) {
         if (!args.environment) throw new DvError('remove 需要 environment。', { code: 'bad-args' })
         const key = String(args.environment)
         if (!config.environments[key]) throw new DvError(`环境 ${key} 不存在。`, { code: 'environment-not-configured' })
-        await runtime.confirm(ctx, exec, {
+        const confirmed = await runtime.confirm(ctx, exec, {
           header: `移除环境 ${key}`,
           question: `从本机环境列表删除 ${key}（${config.environments[key].url}）？不会影响云端组织。`,
-          detail: '只删除本机登记与它的政策覆盖；凭据文件中的密钥保留到你手动清理。',
+          detail: '会一并删除本机保存的凭据，并作废该环境尚未执行的计划；执行中的计划保留，由你到设置页核对。',
         })
+        if (!confirmed) return textOut('已取消，环境未改动。')
         const next = structuredClone(config)
         delete next.environments[key]
         if (next.defaultEnvironment === key) next.defaultEnvironment = Object.keys(next.environments)[0] ?? ''
         await runtime.saveConfig(next)
-        return textOut(`已移除环境 ${key}。默认环境: ${next.defaultEnvironment || '（未设置）'}`)
+        // Same cleanup the settings page does: a removed environment must not
+        // leave its secret behind, nor a pending plan that still names it.
+        const cleared = await removeEnvironmentSecrets(runtime.dataDir, key)
+        invalidateToken(runtime, key)
+        let cancelled = 0
+        for (const plan of await listPlans(runtime, { env: key, status: 'pending' })) {
+          try {
+            await cancelPlan(runtime, plan.id, 'environment removed')
+            cancelled += 1
+          } catch {
+            // An executor claimed it a moment ago; leaving it is safer than
+            // overwriting the runner's state.
+          }
+        }
+        return textOut(
+          `已移除环境 ${key}。默认环境: ${next.defaultEnvironment || '（未设置）'}`
+          + `\n已清除凭据: ${cleared ? '是' : '无'}；已作废待执行计划: ${cancelled}`,
+        )
       }
 
       if (args.action === 'check') {

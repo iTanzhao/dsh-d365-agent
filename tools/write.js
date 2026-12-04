@@ -13,6 +13,7 @@ import { assertEntityName, assertRecordKey, json, table } from '../lib/format.js
 import { assertCapability } from '../lib/policy.js'
 import { capabilityForRelationship } from '../lib/relationships.js'
 import { assertPlanUsable, claimPlan, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
+import { resolveEntitySet } from '../lib/entity-set.js'
 import { textOut } from '../lib/tool-runtime.js'
 
 const ACTIONS = ['create', 'update', 'upsert', 'associate', 'disassociate', 'plan-batch', 'execute']
@@ -21,11 +22,6 @@ const MAX_BATCH = 1000
 /** Short digest of what a card is asking approval for. */
 function digestOf(value) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 12)
-}
-
-function setOf(entity) {
-  const name = assertEntityName(entity)
-  return /s$/i.test(name) ? name : `${name}s`
 }
 
 async function preflight(runtime, envKey) {
@@ -69,7 +65,8 @@ export function register(ctx, runtime) {
     description:
       'Change business records: create one record, update one record, upsert by key, associate/disassociate a '
       + 'relationship link, or plan a batch of up to 1000 records then execute it after confirmation. '
-      + 'Every write is confirmed first and needs `data.write` for that environment. '
+      + 'Every write is confirmed first and needs `data.write` for that environment; '
+      + 'resolving the entity set also reads `metadata.read`. '
       + 'No bulk delete and no delete by filter — that is dv_delete with explicit ids.',
     parameters: {
       type: 'object',
@@ -114,8 +111,8 @@ export function register(ctx, runtime) {
     },
     async execute(args, exec) {
       const { key, env } = await runtime.findEnv(args)
-      const set = setOf(args.entity)
       const signal = exec?.signal
+      const set = await resolveEntitySet(runtime, key, env, args.entity, { signal, tool: 'dv_write' })
 
       if (args.action === 'create' || args.action === 'update') {
         const values = assertValues(args.values)
@@ -144,16 +141,32 @@ export function register(ctx, runtime) {
           exec,
         })
         if (!confirmed) return textOut('已取消，未写入任何内容。')
-        const response = await runtime.gateway.request(key, env, {
-          method: args.action === 'create' ? 'POST' : 'PATCH',
-          path: recordId ? `${set}(${recordId})` : set,
-          body: values,
-          headers: args.action === 'create' ? { Prefer: 'return=representation' } : {},
-          capability: 'data.write',
-          signal,
-          tool: 'dv_write',
-        })
-        const createdId = response.data?.[`${String(args.entity).replace(/s$/i, '')}id`] ?? response.data?.accountid ?? response.data?.id
+        let response
+        try {
+          response = await runtime.gateway.request(key, env, {
+            method: args.action === 'create' ? 'POST' : 'PATCH',
+            path: recordId ? `${set}(${recordId})` : set,
+            body: values,
+            headers: args.action === 'create'
+              ? { Prefer: 'return=representation' }
+              // Without If-Match a PATCH is an upsert: a wrong id silently
+              // CREATES a row and the card's "已更新" would be a lie.
+              : { 'If-Match': '*' },
+            capability: 'data.write',
+            signal,
+            tool: 'dv_write',
+          })
+        } catch (error) {
+          if (args.action === 'update' && /^Dataverse 返回 404/.test(String(error?.message ?? ''))) {
+            throw new DvError(`记录 ${set}(${recordId}) 不存在，update 不会创建它。`, {
+              code: 'record-not-found',
+              hint: '核对 id；确实要“存在则更新、不存在则创建”时改用 action=upsert。',
+            })
+          }
+          throw error
+        }
+        const logical = String(args.entity).replace(/ies$/i, 'y').replace(/s$/i, '')
+        const createdId = response.data?.[`${logical}id`] ?? response.data?.accountid ?? response.data?.id
         if (args.action === 'create') {
           return textOut(`已创建：${set}${createdId ? `（${createdId}）` : ''}\n${echoValues(values)}`)
         }
@@ -172,31 +185,21 @@ export function register(ctx, runtime) {
           exec,
         })
         if (!confirmed) return textOut('已取消，未写入任何内容。')
-        const patch = await runtime.gateway
-          .request(key, env, {
-            method: 'PATCH',
-            path: `${set}(${recordKey})`,
-            body: values,
-            headers: { 'If-Match': '*' },
-            capability: 'data.write',
-            signal,
-            tool: 'dv_write',
-          })
-          .then(() => ({ status: 'updated' }))
-          .catch(async (error) => {
-            if (!String(error?.message ?? '').includes('404')) throw error
-            await runtime.gateway.request(key, env, {
-              method: 'POST',
-              path: set,
-              body: values,
-              headers: { Prefer: 'return=representation' },
-              capability: 'data.write',
-              signal,
-              tool: 'dv_write',
-            })
-            return { status: 'created' }
-          })
-        return textOut(`已 ${patch.status}：${set}(${recordKey})`)
+        // Native PATCH upsert: without If-Match the platform updates the row or
+        // creates it with the key from the URL. The old path did GET-then-POST
+        // and reported the requested key even when the created row ignored it.
+        const response = await runtime.gateway.request(key, env, {
+          method: 'PATCH',
+          path: `${set}(${recordKey})`,
+          body: values,
+          headers: { Prefer: 'return=representation' },
+          capability: 'data.write',
+          signal,
+          tool: 'dv_write',
+        })
+        // The platform does not reliably distinguish create from update in the
+        // response of a PATCH upsert, so report the write without claiming which.
+        return textOut(`已写入（upsert）：${set}(${recordKey})\n平台返回 ${response?.status ?? '?'}`)
       }
 
       if (args.action === 'associate' || args.action === 'disassociate') {
@@ -204,7 +207,7 @@ export function register(ctx, runtime) {
           throw new DvError(`${args.action} 需要 relationship / targetEntity / targetId。`, { code: 'bad-args' })
         }
         const recordKey = assertRecordKey(args.id)
-        const targetSet = setOf(args.targetEntity)
+        const targetSet = await resolveEntitySet(runtime, key, env, args.targetEntity, { signal, tool: 'dv_write' })
         const targetKey = assertRecordKey(args.targetId)
         const config = await preflight(runtime, key)
         // Some relationships *are* security administration; the class must be

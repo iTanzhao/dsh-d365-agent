@@ -46,7 +46,7 @@ dv_env action=set-permission environment=dev capability=data.write enabled=true
 ```
 
 - 默认开启：`data.read`、`metadata.read`、`ops.read`。
-- 默认关闭：所有写类——`data.write`、`data.delete`、`data.access`、`metadata.write`、`webresource.write`、`solution.write`、`security.write`、`message.invoke`、`workflow.write`、`plugin.write`、`ops.write`、`data.migrate`。
+- 默认关闭：所有写类——`data.write`、`data.delete`、`data.access`、`metadata.write`、`webresource.write`、`solution.write`、`security.write`、`message.invoke`、`workflow.write`、`plugin.write`、`ops.write`、`data.migrate`；另外 `role.admin`（查看角色成员与权限明细）也默认关闭，`dv_security` 的读取要先开它。
 - 密钥写入 `secrets.json`（权限 0600），`config.json` 只引用；环境变量 `D365_<ENV>_<KIND>` 优先（适合 CI）。
 - 认证：应用用户 + 客户端密钥（client credentials）。本版不支持委托登录或 OBO。
 
@@ -57,7 +57,7 @@ dv_env action=set-permission environment=dev capability=data.write enabled=true
 ```
 
 - **环境门**：环境必须已注册，凭据可解析。
-- **能力门**：工具映射到 15 个操作类之一，环境必须允许该类。
+- **能力门**：工具映射到 16 个操作类之一，环境必须允许该类。
 - **确认门**：写工具先返回计划（对象、数量、旧值→新值、影响），人确认后执行一次，10 分钟过期。
 - **审计**：每次调用记录谁、哪个环境、哪个工具、结果。
 
@@ -83,7 +83,7 @@ dv_env action=set-permission environment=dev capability=data.write enabled=true
 | `dv_webresource` | webresource.write | Web 资源的新增与更新 |
 | `dv_translate` | metadata.read / metadata.write | 按语言的本地化显示名，改完发布 |
 | `dv_solution` | solution.write | 解决方案、组件、发布、导出 / 导入 |
-| `dv_security` | security.write | 角色、团队、成员、权限 |
+| `dv_security` | security.write（读取需 role.admin） | 角色、团队、成员、权限 |
 | `dv_invoke` | 按消息映射 | 单条消息逃生口；未登记的消息拒绝 |
 | `dv_duplicate` | data.read / data.write | 重复规则、重复检查、合并 |
 | `dv_attachment` | data.read / data.write / data.delete | 附件与文件列：列 / 下载 / 上传 / 删除 |
