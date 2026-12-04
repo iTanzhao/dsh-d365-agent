@@ -208,5 +208,7 @@ registerDashboard(ctx, runtime),
   if (typeof ctx.inject === 'function') ctx.inject(['connection'], attachRoutes)
   attachRoutes(ctx)
 
-  registerSkills(ctx)
+  // Local skill discovery reads the config (async); never block apply on it.
+  const skillsReady = registerSkills(ctx, runtime)
+  if (skillsReady && typeof skillsReady.catch === 'function') skillsReady.catch(() => {})
 }

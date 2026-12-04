@@ -70,6 +70,8 @@ plugin_manager install_bundle target=<repo-root>
 - `d365-agent-migration`：跨环境记录迁移
 - `d365-agent-metadata-compare`：跨环境结构对照
 
+设置页「技能」标签可以查看全部技能（名称/来源/说明）、按本机启用或停用、把任意本地 `.md` 加入注册表（内置技能只能停用，不能删除）。启停是本地设置，重启 DSH 后对新会话生效。
+
 ## 边界（诚实说明）
 
 - 表单 XML：`dv_form` 只改主窗体的字段（加/删/改标签）；自定义子窗体、多列布局与设计器级调整仍在 UI 里改。

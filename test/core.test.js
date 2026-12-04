@@ -6,6 +6,7 @@ import { join } from 'node:path'
 
 import { readSecrets, removeEnvironmentSecrets, resolveDataDir, saveEnvironmentSecrets } from '../lib/config.js'
 import { Runtime } from '../lib/tool-runtime.js'
+import { allSkills, parseSkillFile, skillCatalog } from '../lib/skill.js'
 import { assertCapability, effectiveCapabilities } from '../lib/policy.js'
 import { assertPlanUsable, createPlan, finishPlan, PLAN_TTL_MS } from '../lib/plans.js'
 import { classifyMessage, CAPABILITIES } from '../lib/capabilities.js'
@@ -84,4 +85,23 @@ test('removing an environment clears its saved secrets, case-insensitively', asy
   const secrets = await readSecrets(rt.dataDir)
   assert.deepEqual(Object.keys(secrets.environments ?? {}), ['other'])
   assert.equal(await removeEnvironmentSecrets(rt.dataDir, 'missing'), false)
+})
+
+test('skill frontmatter parses, and local files join the bundled catalog', async () => {
+  assert.deepEqual(parseSkillFile('plain body'), { name: undefined, description: undefined, body: 'plain body' })
+  const parsed = parseSkillFile('---\nname: demo\ndescription: does a thing\n---\n\nBody here')
+  assert.equal(parsed.name, 'demo')
+  assert.equal(parsed.description, 'does a thing')
+  assert.equal(parsed.body, 'Body here')
+
+  const dataDir = await mkdtemp(join(tmpdir(), 'd365-agent-skills-'))
+  await mkdir(join(dataDir, 'skills'), { recursive: true })
+  await writeFile(join(dataDir, 'skills', 'demo.md'), '---\nname: local-demo\ndescription: local skill\n---\n\nSteps')
+  const config = { skills: { disabled: ['local-demo'], added: [] } }
+  const all = allSkills(config, dataDir)
+  assert.equal(all.filter((skill) => skill.source === 'bundled').length, 3)
+  assert.equal(all.find((skill) => skill.id === 'local-demo')?.source, 'local')
+  const catalog = skillCatalog(config, dataDir)
+  assert.equal(catalog.find((item) => item.id === 'local-demo')?.enabled, false)
+  assert.equal(catalog.find((item) => item.source === 'bundled')?.enabled, true)
 })

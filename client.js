@@ -47,6 +47,22 @@ window.__ModuleLoader__.load({
         'tab.permissions': 'Permissions',
         'tab.plans': 'Pending plans',
         'tab.audit': 'Audit',
+        'tab.skills': 'Skills',
+        'skill.desc': 'Skills are Markdown instructions: they compose the dv_* tools and never widen permissions. Toggle them for this machine; built-in skills can be disabled but not deleted. Changes apply to sessions started after the restart notice below.',
+        'skill.head.name': 'Name',
+        'skill.head.source': 'Source',
+        'skill.head.description': 'Description',
+        'skill.head.state': 'State',
+        'skill.head.actions': 'Actions',
+        'skill.enable': 'Enable',
+        'skill.disable': 'Disable',
+        'skill.remove': 'Remove',
+        'skill.add': 'Add local skill',
+        'skill.path': 'Absolute path to a .md file',
+        'skill.empty': 'No skills found.',
+        'skill.restart': 'Skill changes are saved now; restart DSH so new sessions see them.',
+        'skill.source.bundled': 'built-in',
+        'skill.source.local': 'local',
         'loading': 'Loading…',
         'error.http': 'Request failed (HTTP {status})',
         'form.new': 'Add environment',
@@ -144,6 +160,22 @@ window.__ModuleLoader__.load({
         'tab.permissions': '权限',
         'tab.plans': '待执行计划',
         'tab.audit': '审计',
+        'tab.skills': '技能',
+        'skill.desc': '技能是 Markdown 说明书：只组合已有的 dv_* 工具，不能扩大权限。启停只影响本机新开的会话；内置技能可以停用、不能删除。修改保存后按下方提示重启 DSH。',
+        'skill.head.name': '名称',
+        'skill.head.source': '来源',
+        'skill.head.description': '说明',
+        'skill.head.state': '状态',
+        'skill.head.actions': '操作',
+        'skill.enable': '启用',
+        'skill.disable': '停用',
+        'skill.remove': '移除',
+        'skill.add': '添加本地技能',
+        'skill.path': '本机 .md 文件的绝对路径',
+        'skill.empty': '还没有技能。',
+        'skill.restart': '技能设置已保存；重启 DSH 后新会话生效。',
+        'skill.source.bundled': '内置',
+        'skill.source.local': '本地',
         'loading': '加载中…',
         'error.http': '请求失败（HTTP {status}）',
         'form.new': '新增环境',
@@ -677,6 +709,94 @@ window.__ModuleLoader__.load({
             h('span', { style: S.hint }, item.id))))))
     }
 
+    /** ---- Skills ---------------------------------------------------------- */
+
+    function SkillPane({ onError }) {
+      useLocaleRevision()
+      const [skills, setSkills] = useState(null)
+      const [path, setPath] = useState('')
+      const [busy, setBusy] = useState('')
+
+      useEffect(() => {
+        let alive = true
+        api('GET', '/skills')
+          .then((data) => { if (alive) setSkills(data.skills) })
+          .catch((error) => { if (alive) onError(error.message) })
+        return () => { alive = false }
+      }, [onError])
+
+      const toggle = async (skill) => {
+        setBusy(skill.id)
+        onError(null)
+        try {
+          const data = await api('POST', '/skills', { action: 'toggle', id: skill.id, enabled: !skill.enabled })
+          setSkills(data.skills)
+        } catch (error) {
+          onError(error.message)
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const add = async () => {
+        if (!path.trim()) return
+        setBusy('add')
+        onError(null)
+        try {
+          const data = await api('POST', '/skills', { action: 'add', path: path.trim() })
+          setSkills(data.skills)
+          setPath('')
+        } catch (error) {
+          onError(error.message)
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const remove = async (skill) => {
+        setBusy(skill.id)
+        onError(null)
+        try {
+          const data = await api('POST', '/skills', { action: 'remove', path: skill.path })
+          setSkills(data.skills)
+        } catch (error) {
+          onError(error.message)
+        } finally {
+          setBusy('')
+        }
+      }
+
+      if (!skills) return h('div', { style: S.hint }, t('loading'))
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+        h('p', { style: S.desc }, t('skill.desc')),
+        skills.length === 0
+          ? h('div', { style: S.hint }, t('skill.empty'))
+          : h(Table, { head: [t('skill.head.name'), t('skill.head.source'), t('skill.head.description'), t('skill.head.state'), t('skill.head.actions')] },
+            skills.map((skill) => h('tr', { key: skill.id },
+              h('td', { style: S.td }, h('code', null, skill.name)),
+              h('td', { style: S.td }, t(skill.source === 'bundled' ? 'skill.source.bundled' : 'skill.source.local')),
+              h('td', { style: S.td }, skill.description),
+              h('td', { style: S.td }, skill.enabled ? '✓' : '—'),
+              h('td', { style: S.td },
+                h('button', {
+                  style: S.btn(skill.enabled ? 'danger' : 'primary'),
+                  onClick: () => toggle(skill),
+                  disabled: busy === skill.id,
+                }, skill.enabled ? t('skill.disable') : t('skill.enable')),
+                skill.source === 'local' && skill.path
+                  ? h('button', { style: { ...S.btn('danger'), marginLeft: '6px' }, onClick: () => remove(skill), disabled: busy === skill.id }, t('skill.remove'))
+                  : null)))),
+        h('div', { style: S.row },
+          h('input', {
+            style: { ...S.input, width: '520px' },
+            placeholder: t('skill.path'),
+            value: path,
+            onChange: (event) => setPath(event.target.value),
+          }),
+          h('button', { style: S.btn('primary'), onClick: add, disabled: busy === 'add' || !path.trim() }, t('skill.add'))),
+        h('p', { style: S.hint }, t('skill.restart')))
+    }
+
     /** ---- Plans ----------------------------------------------------------- */
 
     function PlansPane({ onError }) {
@@ -773,6 +893,7 @@ window.__ModuleLoader__.load({
         { id: 'env', label: t('tab.env') },
         { id: 'permissions', label: t('tab.permissions') },
         { id: 'plans', label: t('tab.plans') },
+        { id: 'skills', label: t('tab.skills') },
         { id: 'audit', label: t('tab.audit') },
       ]
 
@@ -793,7 +914,9 @@ window.__ModuleLoader__.load({
               ? h(PermissionsPane, { config, reload: load, onError: setError })
               : tab === 'plans'
                 ? h(PlansPane, { onError: setError })
-                : h(AuditPane, { onError: setError }))
+                : tab === 'skills'
+                  ? h(SkillPane, { onError: setError })
+                  : h(AuditPane, { onError: setError }))
     }
 
     function apply(ctx) {
