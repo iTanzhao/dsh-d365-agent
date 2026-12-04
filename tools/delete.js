@@ -151,14 +151,15 @@ export function register(ctx, runtime) {
       })
       const outcomes = ids.map((id, index) => {
         const result = results[index]
-        if (!result) return { index, id, status: 'skipped' }
+        if (!result) return { index, id, status: 'unknown', error: '未收到该条结果（前块失败或响应不完整），请核对后再重试。' }
         if (result.ok) return { index, id, status: 'deleted' }
         const message = result.data?.error?.message ?? (result.text ? String(result.text).slice(0, 200) : `HTTP ${result.status}`)
         return { index, id, status: 'failed', error: message }
       })
       const deleted = outcomes.filter((item) => item.status === 'deleted').length
+      const unknown = outcomes.filter((item) => item.status === 'unknown').length
       const failed = outcomes.filter((item) => item.status === 'failed').length
-      const heading = `删除完成：成功 ${deleted}，失败 ${failed}。`
+      const heading = `删除完成：成功 ${deleted}，失败 ${failed}${unknown ? `，结果未知 ${unknown}` : ''}。`
       if ((args.detail ?? 'summary') === 'full') {
         return textOut(`${heading}\n${table(outcomes, [
           { key: 'index', label: '#' },
@@ -281,7 +282,7 @@ async function executePlan({ runtime, key, env, args, exec }) {
         const id = batch[index]
         const result = results[index]
         if (!result) {
-          outcomes.push({ id, status: 'skipped' })
+          outcomes.push({ id, status: 'unknown', error: '未收到该条结果（前块失败或响应不完整），请核对后再重试。' })
           continue
         }
         if (result.ok) {
@@ -304,9 +305,12 @@ async function executePlan({ runtime, key, env, args, exec }) {
   }
 
   const deleted = outcomes.filter((item) => item.status === 'deleted').length
-  const failed = outcomes.length - deleted
-  await finishPlan(runtime, claimed, 'executed', { deleted, failed, filter })
-  const lines = [`删除完成（计划 ${claimed.id}）：成功 ${deleted}，失败 ${failed}。`, `筛选：${filter}`]
+  const unknown = outcomes.filter((item) => item.status === 'unknown').length
+  const failed = outcomes.length - deleted - unknown
+  // A result we never saw is not a failure we can retry safely: leave the plan
+  // in `unknown` so it is not silently re-runnable.
+  await finishPlan(runtime, claimed, unknown > 0 ? 'unknown' : 'executed', { deleted, failed, unknown, filter })
+  const lines = [`删除完成（计划 ${claimed.id}）：成功 ${deleted}，失败 ${failed}${unknown ? `，结果未知 ${unknown}` : ''}。`, `筛选：${filter}`]
   if (failed) lines.push(table(outcomes.filter((item) => item.status === 'failed'), [
     { key: 'id', label: 'id' },
     { key: 'error', label: '错误' },

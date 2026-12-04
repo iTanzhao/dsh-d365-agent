@@ -2,6 +2,23 @@
 
 # Changelog
 
+## 0.4.5 (alpha) — 2026-12-04
+
+### Hardening from a code review
+
+- **Batch results are never guessed.** A multipart response whose part count differs from the request count now fails the whole chunk closed: every row in it is `unknown` (and audited) instead of being mapped by position. Rows never sent because of `onError: "abort"` are reported `unknown`, not "skipped".
+- **Single-record writes go through plans too.** create / update / upsert / associate / disassociate now create a short-lived plan, print its id and digest on the card, claim it atomically and finish it — the same immutable-payload guarantee batches have. A truncated preview approves the plan itself, and the full payload stays readable under "Pending plans" before executing.
+- **config.json saves are serialized.** A lockfile (stale after 10 s) serializes whole-file writes, so two settings actions cannot drop each other's environment, policy or skill change.
+- **Environment keys are normalized.** Keys are lowercased on load/save and `findEnv` lowercases lookups, so `Dev` and `dev` are the same environment; env-var derivation uses the same key.
+- **Pagination links must be the environment's data path.** Accepted only under `/api/data/v9.x/` of the configured origin, with no fragment and no embedded credentials.
+- **Rotating a client secret invalidates the cached token.** The token fingerprint now includes a digest of the secret, so a new secret takes effect on the next call instead of after the old token expires.
+- **Skill bodies are capped at 64 KB** and marked when truncated, so one skill file cannot eat the prompt window.
+- **Direct-access guard documented as a heuristic**, not a security boundary.
+
+### Quality
+
+- 40 tests pass; new coverage: pagination-link guard, config lock, environment-key normalization, secret rotation, batch part mismatch.
+
 ## 0.4.4 (alpha) — 2026-12-04
 
 ### Throughput: fewer round trips, less output

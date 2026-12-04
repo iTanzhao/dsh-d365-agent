@@ -12,7 +12,7 @@ import { DvError } from '../lib/errors.js'
 import { assertEntityName, assertRecordKey, json, table } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
 import { capabilityForRelationship } from '../lib/relationships.js'
-import { assertPlanUsable, claimPlan, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
+import { assertPlanUsable, cancelPlan, claimPlan, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
 import { resolveEntitySet, resolvePrimaryId } from '../lib/entity-set.js'
 import { textOut } from '../lib/tool-runtime.js'
 
@@ -22,6 +22,36 @@ const MAX_BATCH = 1000
 /** Short digest of what a card is asking approval for. */
 function digestOf(value) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 12)
+}
+
+/**
+ * One approved single-record write, executed through the same plan machinery as
+ * a batch: the payload is frozen in the plan, the card names the plan id and
+ * hash, and execution re-reads the plan and claims it atomically. A card that
+ * shows a truncated payload therefore still approves an immutable plan — and
+ * the plan's full payload is readable in the settings page before executing.
+ */
+async function approvedWrite(ctx, runtime, exec, { key, env, question, header, detail, payload, perform }) {
+  const plan = await createPlan(runtime, { kind: 'write', envKey: key, envUrl: env.url, payload })
+  const confirmed = await runtime.confirm(ctx, exec, {
+    header,
+    question,
+    detail: [`计划：${plan.id}（摘要 ${plan.hash.slice(0, 12)}）`, ...detail].join('\n'),
+    exec,
+  })
+  if (!confirmed) {
+    await cancelPlan(runtime, plan.id, 'cancelled on confirmation card').catch(() => {})
+    return { cancelled: true }
+  }
+  const claimed = await claimPlan(runtime, plan.id, { envKey: key, envUrl: env.url, kind: 'write' })
+  try {
+    const result = await perform(claimed.payload)
+    await finishPlan(runtime, claimed, 'executed', {})
+    return { cancelled: false, result }
+  } catch (error) {
+    await finishPlan(runtime, claimed, 'unknown', { error: error?.message ?? String(error) }).catch(() => {})
+    throw error
+  }
 }
 
 async function preflight(runtime, envKey) {
@@ -127,52 +157,55 @@ export function register(ctx, runtime) {
           throw new DvError('update 需要 id。', { code: 'bad-args' })
         }
         const shown = json(values)
-        const digest = digestOf(values)
-        const truncated = shown.includes('已截断')
         const detail = [
           `环境: ${key}（${env.url}）`,
           `操作: ${args.action.toUpperCase()} ${set}${recordId ? `(${recordId})` : ''}`,
-          `载荷摘要: sha256:${digest}`,
           '值:',
           shown,
         ]
-        if (truncated) {
-          detail.push('', '注意：上面显示的内容因过长被截断；批准针对的是上面的摘要。需要逐条核对全文时，改用 plan-batch 生成计划，在设置页“待执行计划”里查看完整载荷。')
+        if (shown.includes('已截断')) {
+          detail.push('', '注意：上面显示的载荷因过长被截断。批准针对的是计划里的完整载荷，可在设置页「待执行计划」逐字核对后再执行。')
         }
-        const confirmed = await runtime.confirm(ctx, exec, {
+        const outcome = await approvedWrite(ctx, runtime, exec, {
+          key,
+          env,
           header: `${args.action === 'create' ? '创建' : '修改'} ${set}`,
           question: `${args.action === 'create' ? '创建一条' : `修改 ${recordId}`} ${args.entity} 记录？`,
-          detail: detail.join('\n'),
-          exec,
+          detail,
+          payload: { action: args.action, set, entity: args.entity, recordId, values },
+          perform: async (frozen) => {
+            try {
+              return await runtime.gateway.request(key, env, {
+                method: frozen.action === 'create' ? 'POST' : 'PATCH',
+                path: frozen.recordId ? `${frozen.set}(${frozen.recordId})` : frozen.set,
+                body: frozen.values,
+                headers: frozen.action === 'create'
+                  ? { Prefer: 'return=representation' }
+                  // Without If-Match a PATCH is an upsert: a wrong id silently
+                  // CREATES a row and the card's "已更新" would be a lie.
+                  : { 'If-Match': '*' },
+                capability: 'data.write',
+                signal,
+                tool: 'dv_write',
+              })
+            } catch (error) {
+              if (frozen.action === 'update' && /^Dataverse 返回 404/.test(String(error?.message ?? ''))) {
+                throw new DvError(`记录 ${frozen.set}(${frozen.recordId}) 不存在，update 不会创建它。`, {
+                  code: 'record-not-found',
+                  hint: '核对 id；确实要“存在则更新、不存在则创建”时改用 action=upsert。',
+                })
+              }
+              throw error
+            }
+          },
         })
-        if (!confirmed) return textOut('已取消，未写入任何内容。')
-        let response
-        try {
-          response = await runtime.gateway.request(key, env, {
-            method: args.action === 'create' ? 'POST' : 'PATCH',
-            path: recordId ? `${set}(${recordId})` : set,
-            body: values,
-            headers: args.action === 'create'
-              ? { Prefer: 'return=representation' }
-              // Without If-Match a PATCH is an upsert: a wrong id silently
-              // CREATES a row and the card's "已更新" would be a lie.
-              : { 'If-Match': '*' },
-            capability: 'data.write',
-            signal,
-            tool: 'dv_write',
-          })
-        } catch (error) {
-          if (args.action === 'update' && /^Dataverse 返回 404/.test(String(error?.message ?? ''))) {
-            throw new DvError(`记录 ${set}(${recordId}) 不存在，update 不会创建它。`, {
-              code: 'record-not-found',
-              hint: '核对 id；确实要“存在则更新、不存在则创建”时改用 action=upsert。',
-            })
-          }
-          throw error
-        }
-        const logical = String(args.entity).replace(/ies$/i, 'y').replace(/s$/i, '')
-        const createdId = response.data?.[`${logical}id`] ?? response.data?.accountid ?? response.data?.id
+        if (outcome.cancelled) return textOut('已取消，未写入任何内容。')
+        let createdId
         if (args.action === 'create') {
+          try {
+            const primaryId = await resolvePrimaryId(runtime, key, env, set, { signal, tool: 'dv_write' })
+            createdId = outcome.result?.data?.[primaryId]
+          } catch { /* the write already happened; the id is cosmetic */ }
           return textOut(`已创建：${set}${createdId ? `（${createdId}）` : ''}\n${echoValues(values)}`)
         }
         return textOut(`已更新：${set}(${recordId})`)
@@ -183,28 +216,28 @@ export function register(ctx, runtime) {
         const values = assertValues(args.values)
         await preflight(runtime, key)
         const recordKey = assertRecordKey(args.id)
-        const confirmed = await runtime.confirm(ctx, exec, {
+        const outcome = await approvedWrite(ctx, runtime, exec, {
+          key,
+          env,
           header: `Upsert ${set}`,
           question: `按 ${recordKey} 写入 ${args.entity}：存在则更新，不存在则创建？`,
-          detail: `环境: ${key}（${env.url}）\n载荷摘要: sha256:${digestOf(values)}\n值:\n${json(values)}`,
-          exec,
+          detail: [`环境: ${key}（${env.url}）`, '值:', json(values)],
+          payload: { action: 'upsert', set, entity: args.entity, recordKey, values },
+          perform: async (frozen) => runtime.gateway.request(key, env, {
+            method: 'PATCH',
+            path: `${frozen.set}(${frozen.recordKey})`,
+            body: frozen.values,
+            headers: { Prefer: 'return=representation' },
+            capability: 'data.write',
+            signal,
+            tool: 'dv_write',
+          }),
         })
-        if (!confirmed) return textOut('已取消，未写入任何内容。')
+        if (outcome.cancelled) return textOut('已取消，未写入任何内容。')
         // Native PATCH upsert: without If-Match the platform updates the row or
-        // creates it with the key from the URL. The old path did GET-then-POST
-        // and reported the requested key even when the created row ignored it.
-        const response = await runtime.gateway.request(key, env, {
-          method: 'PATCH',
-          path: `${set}(${recordKey})`,
-          body: values,
-          headers: { Prefer: 'return=representation' },
-          capability: 'data.write',
-          signal,
-          tool: 'dv_write',
-        })
-        // The platform does not reliably distinguish create from update in the
-        // response of a PATCH upsert, so report the write without claiming which.
-        return textOut(`已写入（upsert）：${set}(${recordKey})\n平台返回 ${response?.status ?? '?'}`)
+        // creates it with the key from the URL. The response does not reliably
+        // say which happened, so report the write without claiming which.
+        return textOut(`已写入（upsert）：${set}(${recordKey})\n平台返回 ${outcome.result?.status ?? '?'}`)
       }
 
       if (args.action === 'associate' || args.action === 'disassociate') {
@@ -228,33 +261,36 @@ export function register(ctx, runtime) {
         if (sensitive) {
           detail.push('', '注意：这条关系属于安全配置（角色/团队/字段安全配置文件）。批准后立即改变相关主体的有效权限，影响所有依赖它的用户。')
         }
-        const confirmed = await runtime.confirm(ctx, exec, {
+        const outcome = await approvedWrite(ctx, runtime, exec, {
+          key,
+          env,
           header: `${args.action === 'associate' ? '建立' : '解除'}关系`,
           question: `${args.action === 'associate' ? '关联' : '解除关联'} ${set}(${recordKey}) 与 ${targetSet}(${targetKey})？`,
-          detail: detail.join('\n'),
-          exec,
+          detail,
+          payload: { action: args.action, set, entity: args.entity, recordKey, targetSet, targetKey, relationship: args.relationship },
+          perform: async (frozen) => {
+            const link = `${String(env.url).replace(/\/+$/, '')}/api/data/v9.2/${frozen.targetSet}(${frozen.targetKey})`
+            if (frozen.action === 'associate') {
+              return runtime.gateway.request(key, env, {
+                method: 'POST',
+                path: `${frozen.set}(${frozen.recordKey})/${frozen.relationship}/$ref`,
+                body: { '@odata.id': link },
+                capability: 'data.write',
+                signal,
+                tool: 'dv_write',
+              })
+            }
+            return runtime.gateway.request(key, env, {
+              method: 'DELETE',
+              path: `${frozen.set}(${frozen.recordKey})/${frozen.relationship}/$ref`,
+              query: { $id: link },
+              capability: 'data.write',
+              signal,
+              tool: 'dv_write',
+            })
+          },
         })
-        if (!confirmed) return textOut('已取消。')
-        const link = `${String(env.url).replace(/\/+$/, '')}/api/data/v9.2/${targetSet}(${targetKey})`
-        if (args.action === 'associate') {
-          await runtime.gateway.request(key, env, {
-            method: 'POST',
-            path: `${set}(${recordKey})/${args.relationship}/$ref`,
-            body: { '@odata.id': link },
-            capability: 'data.write',
-            signal,
-            tool: 'dv_write',
-          })
-        } else {
-          await runtime.gateway.request(key, env, {
-            method: 'DELETE',
-            path: `${set}(${recordKey})/${args.relationship}/$ref`,
-            query: { $id: link },
-            capability: 'data.write',
-            signal,
-            tool: 'dv_write',
-          })
-        }
+        if (outcome.cancelled) return textOut('已取消。')
         return textOut(`已${args.action === 'associate' ? '关联' : '解除关联'} ${set}(${recordKey}) ↔ ${targetSet}(${targetKey})`)
       }
 
@@ -346,8 +382,15 @@ export function register(ctx, runtime) {
             const record = records[index]
             const result = results[index]
             if (!result) {
-              // Not sent: the batch stopped after an earlier chunk failed.
-              outcomes.push({ index: record.index, action: record.id ? 'update' : 'create', status: 'skipped' })
+              // The batch stopped before this chunk (onError=abort) or the
+              // response could not be mapped. Either way we do not know whether
+              // the row was written — report unknown, not "skipped".
+              outcomes.push({
+                index: record.index,
+                action: record.id ? 'update' : 'create',
+                status: 'unknown',
+                error: '未收到该条的结果（前面的块失败或响应不完整），请核对后再决定是否重试。',
+              })
               continue
             }
             if (result.ok) {
@@ -371,9 +414,9 @@ export function register(ctx, runtime) {
         }
         const done = outcomes.filter((item) => item.status === 'ok').length
         const failed = outcomes.filter((item) => item.status === 'failed').length
-        const skipped = outcomes.filter((item) => item.status === 'skipped').length
+        const unknown = outcomes.filter((item) => item.status === 'unknown').length
         await finishPlan(runtime, claimed, failed > 0 && onError === 'abort' ? 'failed' : 'executed', { outcomes })
-        const heading = `批量执行完成：成功 ${done}，失败 ${failed}${skipped ? `，未发送 ${skipped}` : ''}。`
+        const heading = `批量执行完成：成功 ${done}，失败 ${failed}${unknown ? `，结果未知 ${unknown}` : ''}。`
         if ((args.detail ?? 'summary') === 'full') {
           return textOut(`${heading}\n${table(outcomes, [
             { key: 'index', label: '#' },

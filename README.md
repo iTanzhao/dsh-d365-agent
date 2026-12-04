@@ -142,7 +142,7 @@ Writing your own skill (file format, quality checklist, private-skill placement,
 - No N:N data migration; no cloud-flow editing, SSRS reports, backup/restore or environment lifecycle (PPAC).
 - No ribbon diff, site map or chart/dashboard writes; no column deletion or type change; no auto-number, alternate keys or assembly upload — those steps belong to the UI or a solution.
 - Deletes have no recycle bin behind them: `dv_delete` plans show count and sample ids, and execution is final.
-- The direct-access guard catches common tool arguments that point at an org URL; a hand-written `curl` can still bypass it. The gateway is not a network boundary.
+- The direct-access guard catches common tool arguments that point at an org URL; a hand-written `curl` can still bypass it. It is accident prevention, not an enforceable boundary — if you need a guarantee, put host-level egress rules or a network policy around the harness as well.
 - `dv_invoke` is an escape hatch, not a master key: unknown messages are refused by `message-unclassified`.
 - Translation: the Web API exposes no translation zip import/export, so `dv_translate` edits display labels only.
 
