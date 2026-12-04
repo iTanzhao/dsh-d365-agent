@@ -29,7 +29,7 @@ DeepSeek Harness（DSH）插件，做 Dynamics 365 / Dataverse 的事：**34 个
 ## 安装
 
 ```text
-plugin_manager install_bundle target=<repo-root>
+plugin_manager install_bundle target=<本仓库所在路径>
 ```
 
 也可以在 DSH 插件管理器里装这个目录。新会话里就能看到工具。

@@ -29,7 +29,7 @@ Capability growth is data, not releases.
 ## Install
 
 ```text
-plugin_manager install_bundle target=<repo-root>
+plugin_manager install_bundle target=<path-to-this-checkout>
 ```
 
 Or install the directory from the DSH plugin manager. New sessions see the tools.

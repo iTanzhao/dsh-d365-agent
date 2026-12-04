@@ -5,8 +5,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-SRC = Path(r"<repo-root>\docs\d365-agent.drawio")
-OUT = Path(r"<repo-root>\docs\d365-agent-preview.png")
+SRC = Path(__file__).resolve().parent.parent / "docs" / "d365-agent.drawio"
+OUT = Path(__file__).resolve().parent.parent / "docs" / "d365-agent-preview.png"
 
 tree = ET.parse(SRC)
 root = tree.getroot()
