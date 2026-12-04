@@ -2,7 +2,7 @@
 
 # d365-agent Architecture Design
 
-> Status: alpha 0.4.0 · 2026-12-04 · Corresponding architecture diagram `docs/d365-agent.drawio`
+> Status: alpha 0.4.2 · 2026-12-04
 >
 > This document describes design decisions and invariants; for the implementation and acceptance results see the repository code, `README.md`, and `docs/acceptance.md`.
 
@@ -575,5 +575,3 @@ The first acceptance round ran on Demo (`https://contoso-dev.crm5.dynamics.com`)
 | Environment admission / permission admission | The three gates of Chapter 4 |
 | Settings page (environments/permissions) | 7.1, plus skill management and pending confirmations |
 | D365 CE / Dataverse | 3.3, the sole network egress |
-
-The accompanying architecture diagram (two pages: runtime architecture / primitive overview): `docs/d365-agent.drawio`; the original concept diagram is backed up as `docs/d365-agent.original.drawio`.

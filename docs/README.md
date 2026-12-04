@@ -9,7 +9,6 @@
 | Acceptance run (0.3.0) | [acceptance.md](acceptance.md) | [acceptance.zh-CN.md](acceptance.zh-CN.md) |
 | XrmToolBox tools → skills (0.4.0) | [xrmtoolbox-skills.md](xrmtoolbox-skills.md) | [xrmtoolbox-skills.zh-CN.md](xrmtoolbox-skills.zh-CN.md) |
 | Changelog | [../CHANGELOG.md](../CHANGELOG.md) | [../CHANGELOG.zh-CN.md](../CHANGELOG.zh-CN.md) |
-| Diagram (five pages) | [d365-agent.drawio](d365-agent.drawio) | — |
 
 How to read it:
 

@@ -9,7 +9,6 @@ Status: **alpha 0.4.2**. See [CHANGELOG.md](CHANGELOG.md).
 - Architecture: [docs/architecture.md](docs/architecture.md)
 - Acceptance run: [docs/acceptance.md](docs/acceptance.md)
 - Adding a skill: [docs/adding-skills.md](docs/adding-skills.md)
-- Diagram (five pages): [docs/d365-agent.drawio](docs/d365-agent.drawio)
 
 ## Design
 

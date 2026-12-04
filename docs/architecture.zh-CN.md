@@ -2,7 +2,7 @@
 
 # d365-agent 架构设计
 
-> 状态：alpha 0.4.0 · 2026-12-04 · 对应架构图 `docs/d365-agent.drawio`
+> 状态：alpha 0.4.2 · 2026-12-04
 >
 > 本文描述设计决策与不变量；实现与验收结果见仓库代码、`README.md` 与 `docs/acceptance.md`。
 
@@ -493,7 +493,7 @@ dsh-d365-agent/
   tools/                      # 34 个原语（见 5.1）
   skills/<name>/SKILL.md      # 内置 skill（12 个，目录自动发现；SKILL.en.md 为英文对照）
   other_skills/<id>.md        # 社区 skill，一个文件一个技能（PR 合并）
-  docs/                       # 架构、验收、添加技能指南、平台说明、架构图
+  docs/                       # 架构、验收、添加技能指南、平台说明
   test/                       # node --test
 ```
 
@@ -575,5 +575,3 @@ dsh-d365-agent/
 | 环境准入/权限准入 | 第 4 章三重门 |
 | 配置页面（环境/权限） | 7.1，另加 Skill 管理与待确认 |
 | D365 CE / Dataverse | 3.3 唯一网络出口 |
-
-配套架构图（两页：运行时架构 / 原语总表）：`docs/d365-agent.drawio`；原始设想图备份为 `docs/d365-agent.original.drawio`。

@@ -9,7 +9,6 @@ DeepSeek Harness（DSH）插件，做 Dynamics 365 / Dataverse 的事：**34 个
 - 架构：[docs/architecture.zh-CN.md](docs/architecture.zh-CN.md)
 - 验收记录：[docs/acceptance.zh-CN.md](docs/acceptance.zh-CN.md)
 - 自己写技能：[docs/adding-skills.zh-CN.md](docs/adding-skills.zh-CN.md)
-- 架构图（五页）：[docs/d365-agent.drawio](docs/d365-agent.drawio)
 
 ## 设计
 
