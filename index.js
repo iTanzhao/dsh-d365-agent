@@ -26,6 +26,7 @@
  *   dv_workflow         classic workflows / business rules / actions: list, show with triggers
  *   dv_pluginreg        plug-in assemblies, types, steps, images (read only)
  *   dv_import           CSV import via the platform engine (plan → parse → transform → import), CSV export
+ *   dv_form             main form FormXml: list / show / add field / remove field / relabel, publish
  *
  * Every Dataverse request goes through `lib/gateway.js`, which checks the
  * environment's operation-class matrix before it acquires a token. Writes run
@@ -65,6 +66,7 @@ import { register as registerView } from './tools/view.js'
 import { register as registerWorkflow } from './tools/workflow.js'
 import { register as registerPluginreg } from './tools/pluginreg.js'
 import { register as registerImport } from './tools/import.js'
+import { register as registerForm } from './tools/form.js'
 
 export const name = 'dsh-d365-agent'
 
@@ -135,6 +137,7 @@ export function apply(ctx, config = {}) {
     registerWorkflow(ctx, runtime),
     registerPluginreg(ctx, runtime),
     registerImport(ctx, runtime),
+    registerForm(ctx, runtime),
   ]
 
   if (typeof ctx.effect === 'function') {

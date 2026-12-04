@@ -49,6 +49,7 @@ plugin_manager install_bundle target=<repo-root>
 | `dv_audit` | data.read | 审计历史：谁改的、改前改后（需表/列开启审计） |
 | `dv_view` | metadata.write（发布另需 solution.write） | 系统视图：建 / 改（改名、加列、删列）/ 删，默认发布 |
 | `dv_workflow` | data.read | 经典工作流 / 业务规则 / 操作：列表、触发器、范围与定义（只读） |
+| `dv_form` | metadata.write（发布另需 solution.write） | 主窗体 FormXml：list / show / 加字段 / 删字段 / 改显示名，默认发布（只支持主窗体） |
 | `dv_pluginreg` | data.read | 插件程序集 / 类型 / 步骤 / 映像：按消息、表、阶段查注册（只读） |
 | `dv_import` | data.write / data.read | CSV 导入（平台引擎：解析→转换→导入）与导出 |
 

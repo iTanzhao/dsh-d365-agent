@@ -259,6 +259,7 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_view` | 系统视图：建 / 改（改名、加列、删列）/ 删；默认发布（已实现） | `metadata.write`（发布另需 `solution.write`） | 否 | 是 |
 | `dv_workflow` | 经典工作流 / 业务规则 / 操作 / 业务过程流：列表、show 含触发器/范围/定义（已实现，只读） | `data.read` | 是 | 否 |
 | `dv_pluginreg` | 插件程序集 / 类型 / 步骤 / 映像：列表与步骤详情（已实现，只读） | `data.read` | 是 | 否 |
+| `dv_form` | 主窗体 FormXml：list / show / 加字段 / 删字段 / 改显示名；默认发布（已实现；只支持主窗体） | `metadata.write`（发布另需 `solution.write`） | 否 | 是 |
 | `dv_import` | CSV 导入（平台引擎：Parse→Transform→ImportRecords）与导出、状态（已实现） | `data.write` / `data.read` | 是 | 是 |
 
 ### 5.2 批量语义
@@ -303,6 +304,7 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_view` | 系统视图的建 / 改（改名、加列、删列）/ 删，默认发布 | 给客户列表加一列电话 | `metadata.write`（发布另需 `solution.write`） | P1（✅ 已实现） | 改完不发布界面看不到；`PATCH` 后立刻读回是旧值（平台缓存） |
 | `dv_workflow` | workflows 表：工作流/业务规则/操作，show 含触发器、范围、mode 与 xaml/clientdata | 这条业务规则为什么没触发 | `data.read` | P1（✅ 已实现，只读） | 业务规则与工作流同一张表，靠 category 区分；云流定义不在这些列 |
 | `dv_pluginreg` | pluginassemblies / plugintypes / steps / images：按消息、表、阶段、类型查，step 含配置与映像 | 这个插件挂在哪个消息、为什么没进 | `data.read` | P1（✅ 已实现，只读） | 步骤的表来自 sdkmessagefilter 展开；写（plugin.write）后置 |
+| `dv_form` | 主窗体 FormXml：list / show / 加字段 / 删字段 / 改显示名，默认发布 | 把这个字段放到主窗体上 | `metadata.write`（发布另需 `solution.write`） | P1（✅ 已实现） | 平台没有"加字段到表单"的消息，只能改 formxml；显示名挂在 cell 上而不是 control；卡片/快速视图不支持；PATCH 后立刻读回可能是旧值 |
 
 **既有原语的补充项**：
 
@@ -503,10 +505,10 @@ dsh-d365-agent/
 
 **P1（可扩展）**
 
-- `dv_job`（✅ 已实现，待重启实测）、`dv_diag`（✅ 已实现）、`dv_import`（✅ 已实现：plan-import/execute/status/export，待重启实测）。
+- `dv_job`（✅ 已实现，重启实测通过：failed 列出、get 详情、cancel 确认流）、`dv_diag`（✅ 已实现，实测：summary/trace 可用）、`dv_import`（✅ 已实现：plan-import/execute/status/export，已实测）。
 - `dv_view`（✅ 已实现：create / update（改名、加列、删列）/ delete，默认发布）。
 - 新增原语：`dv_search`（✅ 已实现 `query`）、`dv_org`（✅ 已实现 `show` 只读）、`dv_workflow`（✅ 已实现，只读）、`dv_pluginreg`（✅ 已实现，只读）、`dv_snapshot`/`dv_diff`、`dv_assess`（见 5.5）。
-- 窗体编辑（formxml 结构化补丁）。
+- 窗体编辑：`dv_form`（✅ 已实现：list / show / 加字段 / 删字段 / 改显示名，默认发布，只支持主窗体）。
 - Skill 管理页、轨迹蒸馏创作、plan 试跑、来源展示。
 - 权限矩阵的业务语言说明与开关变更审计。
 
