@@ -2,7 +2,7 @@
 
 # d365-agent 架构设计
 
-> 状态：alpha 0.3.0 · 2026-12-04 · 对应架构图 `docs/d365-agent.drawio`
+> 状态：alpha 0.4.0 · 2026-12-04 · 对应架构图 `docs/d365-agent.drawio`
 >
 > 本文描述设计决策与不变量；实现与验收结果见仓库代码、`README.md` 与 `docs/acceptance.md`。
 
@@ -488,7 +488,7 @@ dsh-d365-agent/
     audit.js  errors.js  format.js
     tool-runtime.js  config.js  compare.js  zip.js  skill.js  webui.js
   tools/                      # 34 个原语（见 5.1）
-  skills/<name>/SKILL.md      # 内置 skill（3 个）
+  skills/<name>/SKILL.md      # 内置 skill（12 个，目录自动发现）
   docs/                       # 架构、验收、架构图
   test/                       # node --test
 ```
@@ -502,7 +502,7 @@ dsh-d365-agent/
 - 内核：gateway、policy、capabilities、confirm、guard、audit。
 - 原语：`dv_env`、`dv_query`、`dv_write`、`dv_delete`、`dv_access`、`dv_metadata_read`、`dv_metadata_write`、`dv_solution`、`dv_security`、`dv_invoke`、`dv_state`、`dv_whoami`、`dv_access` 读动作 `check`、`dv_webresource`，全部支持批量（见 5.5）。
 - 配置页：环境、权限、待确认。
-- Skill：加载器、lint、模板、3 个内置 skill、项目本地目录。
+- Skill：加载器、lint、模板、12 个内置技能（`skills/` 下目录自动发现）、项目本地目录。
 - 系统提示词：权限契约固定段。
 - 认证：仅「应用用户 + 客户端密钥」，含错误码翻译与到期提醒（见 4.7）。
 

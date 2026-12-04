@@ -9,7 +9,7 @@
 import { DvError } from '../lib/errors.js'
 import { assertEntityName, json, table } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
-import { assertPlanUsable, createPlan, finishPlan, listPlans, loadPlan } from '../lib/plans.js'
+import { cancelPlan, claimPlan, createPlan, finishPlan, listPlans, loadPlan } from '../lib/plans.js'
 import { textOut } from '../lib/tool-runtime.js'
 
 const ACTIONS = ['plan-add-attribute', 'plan-update-attribute', 'plan-add-options', 'plan-update-entity', 'plan-view-columns', 'plan-create-entity', 'plan-create-relationship', 'list', 'show', 'execute', 'cancel']
@@ -343,9 +343,9 @@ export function register(ctx, runtime) {
         const plans = await listPlans(runtime, { kind: 'metadata' })
         const rows = plans.slice(0, top).map((plan) => ({
           id: plan.id,
-          env: plan.envKey,
+          env: plan.env,
           status: plan.status,
-          created: plan.createdAt,
+          created: plan.at,
           ops: plan.payload?.ops?.length ?? 0,
         }))
         return textOut(`${rows.length} 个元数据计划（共 ${plans.length}）\n${table(rows, [
@@ -359,45 +359,42 @@ export function register(ctx, runtime) {
 
       if (args.action === 'show') {
         const plan = await loadPlanChecked(runtime, args.planId)
-        return textOut(`计划 ${plan.id}\n环境：${plan.envKey}（${plan.envUrl}）\n状态：${plan.status}\n创建：${plan.createdAt} / 过期：${plan.expiresAt}\n\n${describeOps(plan)}`)
+        return textOut(`计划 ${plan.id}\n环境：${plan.env}（${plan.envUrl}）\n状态：${plan.status}\n创建：${plan.at} / 过期：${plan.expiresAt}\n\n${describeOps(plan)}`)
       }
 
       if (args.action === 'cancel') {
         const plan = await loadPlanChecked(runtime, args.planId)
-        if (plan.status === 'pending') await finishPlan(runtime, plan, { status: 'canceled' })
-        return textOut(`计划 ${plan.id} 已取消（状态：${plan.status === 'pending' ? 'canceled' : plan.status}）。`)
+        const closed = await cancelPlan(runtime, plan.id, 'cancelled from chat')
+        return textOut(`计划 ${plan.id} 已作废（原状态：${plan.status}，当前：${closed.status}）。`)
       }
 
       if (args.action === 'execute') {
         const plan = await loadPlanChecked(runtime, args.planId)
         assertCapability(config.policy, key, 'metadata.write')
-        try {
-          assertPlanUsable(plan, { envKey: key, envUrl: env.url })
-        } catch (error) {
-          throw error
-        }
-        const confirmed = await runtime.confirm(ctx, exec, {
-          header: '执行元数据变更',
-          question: `应用计划 ${plan.id}？`,
-          detail: `环境：${key}（${env.url}）\n\n${describeOps(plan)}`,
-          exec,
-        })
-        if (!confirmed) return textOut('已取消，未修改任何元数据。')
         // Creating a table or a relationship also publishes: the platform only
         // sees the new entity in its metadata cache after a publish, which the
         // relationship POST needs. Treat that publish as part of the operation.
         const createsStructure = plan.payload.ops.some((op) => op.op === 'create-entity' || op.op === 'create-relationship')
+        const confirmed = await runtime.confirm(ctx, exec, {
+          header: '执行元数据变更',
+          question: `应用计划 ${plan.id}？`,
+          detail: `环境：${key}（${env.url}）\n载荷摘要：sha256:${plan.hash.slice(0, 12)}\n\n${describeOps(plan)}`,
+          exec,
+        })
+        if (!confirmed) return textOut('已取消，未修改任何元数据。')
         if (args.publish !== false || createsStructure) assertCapability(config.policy, key, 'solution.write')
+        // Claim after approval: the plan may have expired, been cancelled, or
+        // been taken by another run while the card was open.
+        const claimed = await claimPlan(runtime, plan.id, { envKey: key, envUrl: env.url, kind: 'metadata' })
         try {
           const applied = []
-          for (const op of plan.payload.ops) {
-            await applyOp(runtime, ctx, key, env, op, signal, plan.id)
+          for (const op of claimed.payload.ops) {
+            await applyOp(runtime, ctx, key, env, op, signal, claimed.id)
             applied.push(op.op)
           }
-          await finishPlan(runtime, plan, { status: 'done', result: { applied } })
           let published = false
           if (args.publish !== false) {
-            const entitySet = new Set(plan.payload.ops.map((op) => op.entity))
+            const entitySet = new Set(claimed.payload.ops.map((op) => op.entity))
             const xml = `<importexportxml>${[...entitySet].map((entity) => `<entities><entity>${entity}</entity></entities>`).join('')}</importexportxml>`
             await runtime.gateway.request(key, env, {
               method: 'POST',
@@ -406,13 +403,16 @@ export function register(ctx, runtime) {
               capability: 'solution.write',
               signal,
               tool: 'dv_metadata_write',
-              planId: plan.id,
+              planId: claimed.id,
             })
             published = true
           }
+          await finishPlan(runtime, claimed, 'executed', { applied, published })
           return textOut(`已应用 ${applied.length} 项变更${published ? '并已发布' : ''}：\n${applied.map((op, index) => `  ${index + 1}. ${op}`).join('\n')}\n\n提示：自定义可能不会出现在现有表单/视图上，请按需加入。`)
         } catch (error) {
-          await finishPlan(runtime, plan, { status: 'failed', error: error?.message })
+          // Ops before the failure may already be applied; the plan is closed as
+          // unknown so it cannot be replayed blindly.
+          await finishPlan(runtime, claimed, 'unknown', { error: error?.message ?? String(error) })
           throw error
         }
       }

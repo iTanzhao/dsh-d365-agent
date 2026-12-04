@@ -2,6 +2,39 @@
 
 # Changelog
 
+## 0.4.1 (alpha) — 2026-12-04
+
+### Security and reliability fixes
+
+- **Destructive deletes are gated.** `dv_delete action=execute` (filter-based delete) now shows the same confirmation card as the id path — plan id, payload digest, environment, filter, the *current* match count and sample ids — and re-counts after approval. A plan that grew past its cap is aborted, not executed.
+- **Security administration is no longer reachable through `data.write`.** `dv_write action=associate` on `systemuserroles_association`, `teamroles_association`, `systemuserprofiles_association`, `teamprofiles_association` or `teammembership_association` now additionally requires `security.write`, with a warning on the card; the gateway enforces the same rule from the request path as a backstop for every caller.
+- **Plans are single-use and crash-safe.** `claimPlan` takes a lock file, re-reads the plan under it, re-validates status/expiry/environment/hash, and persists `executing` before the first write. Applies to batch writes, filter deletes, metadata changes, CSV import and solution component adds. A runner that dies mid-write leaves `unknown`, which is reported instead of being silently re-runnable; a person can mark it checked from the settings page.
+- **Cancelling races are closed.** Cancel and execute both go through the plan lock, so one wins and the other is told why. Cancelling an already-expired plan still works.
+- **Pagination cannot leak the token.** `@odata.nextLink` follows only when it points at the configured environment's `/api/` root, with no credentials embedded.
+
+### Approval transparency
+
+- Approval cards carry a `sha256` digest of the exact payload and say when the preview is truncated; the settings page can now show a plan's real payload (200 batch records / 500 delete ids), and mark an interrupted plan as checked with a note that is written to the audit log.
+
+### Quality
+
+- 28 tests pass; `plans.test.js` covers one-shot claims, tamper detection, expiry, cancel-vs-execute, and the relationship/link guards.
+
+## 0.4.0 (alpha) — 2026-12-04
+
+### New skills
+
+- Nine new built-in skills, each following the same five sections — when to use / pre-checks / steps / verify / failure and rollback — with a paired English edition:
+  `d365-agent-bulk-edit`, `d365-agent-query-analysis`, `d365-agent-plugin-troubleshooting`, `d365-agent-solution-release`, `d365-agent-security-review`, `d365-agent-field-usage`, `d365-agent-metadata-docs`, `d365-agent-audit-investigation`, `d365-agent-webresource-maintenance`.
+- Every skill names the steps the primitives cannot do (ribbon diff, column deletion, auto-numbering, assembly upload, recycle bin, …) and points at the UI or a solution instead of inventing a detour.
+- New `docs/xrmtoolbox-skills.md` / `docs/xrmtoolbox-skills.zh-CN.md`: a capability matrix (about 45 items, ✅ skillable / 🟡 partial / ✗ rejected) with the reasoning, to consult when adding skills later.
+
+### Quality and fixes
+
+- The skill loader now scans the `skills/` directory (`bundledSkillDirs()`), so adding a built-in skill needs no code change; folders without a `SKILL.md` are ignored.
+- New tests: bundled skill ids are unique, descriptions stay in a routable length range, and the English mirror must exist.
+- 21 tests pass (core 9 / tools 1 / confirm 4 / auth 3 / compare 4).
+
 ## 0.3.0 (alpha) — 2026-12-04
 
 ### New primitives

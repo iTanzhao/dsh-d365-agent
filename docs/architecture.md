@@ -2,7 +2,7 @@
 
 # d365-agent Architecture Design
 
-> Status: alpha 0.3.0 · 2026-12-04 · Corresponding architecture diagram `docs/d365-agent.drawio`
+> Status: alpha 0.4.0 · 2026-12-04 · Corresponding architecture diagram `docs/d365-agent.drawio`
 >
 > This document describes design decisions and invariants; for the implementation and acceptance results see the repository code, `README.md`, and `docs/acceptance.md`.
 
@@ -502,7 +502,7 @@ dsh-d365-agent/
 - Kernel: gateway, policy, capabilities, confirm, guard, audit.
 - Primitives: `dv_env`, `dv_query`, `dv_write`, `dv_delete`, `dv_access`, `dv_metadata_read`, `dv_metadata_write`, `dv_solution`, `dv_security`, `dv_invoke`, `dv_state`, `dv_whoami`, `dv_access` read action `check`, `dv_webresource`, all supporting batches (see 5.5).
 - Settings page: environments, permissions, pending.
-- Skills: loader, lint, template, 3 built-in skills, project-local directory.
+- Skills: loader, lint, template, 12 built-in skills (directories are discovered on load), project-local directory.
 - System prompt: fixed permissions-contract section.
 - Authentication: "application user + client secret" only, with error-code translation and expiry reminders (see 4.7).
 

@@ -1,12 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import { readSecrets, removeEnvironmentSecrets, resolveDataDir, saveEnvironmentSecrets } from '../lib/config.js'
 import { Runtime } from '../lib/tool-runtime.js'
-import { allSkills, parseSkillFile, skillCatalog } from '../lib/skill.js'
+import { allSkills, bundledSkills, parseSkillFile, skillCatalog } from '../lib/skill.js'
 import { assertCapability, effectiveCapabilities } from '../lib/policy.js'
 import { assertPlanUsable, createPlan, finishPlan, PLAN_TTL_MS } from '../lib/plans.js'
 import { classifyMessage, CAPABILITIES } from '../lib/capabilities.js'
@@ -54,7 +55,7 @@ test('plans are bound to environment and expire', async () => {
   assert.throws(() => assertPlanUsable(plan, { envKey: 'dev', envUrl: 'https://other.crm5.dynamics.com' }), (error) => error.code === 'plan-invalid')
   plan.expiresAt = new Date(Date.now() - 1000).toISOString()
   assert.throws(() => assertPlanUsable(plan, { envKey: 'dev', envUrl: 'https://contoso-dev.crm5.dynamics.com' }), (error) => error.code === 'plan-invalid' && /过期/.test(error.message))
-  await finishPlan(rt, plan, { status: 'canceled' })
+  await finishPlan(rt, plan, { status: 'cancelled' })
   assert.equal(PLAN_TTL_MS, 10 * 60 * 1000)
 })
 
@@ -99,9 +100,29 @@ test('skill frontmatter parses, and local files join the bundled catalog', async
   await writeFile(join(dataDir, 'skills', 'demo.md'), '---\nname: local-demo\ndescription: local skill\n---\n\nSteps')
   const config = { skills: { disabled: ['local-demo'], added: [] } }
   const all = allSkills(config, dataDir)
-  assert.equal(all.filter((skill) => skill.source === 'bundled').length, 3)
+  assert.equal(all.filter((skill) => skill.source === 'bundled').length, 12)
   assert.equal(all.find((skill) => skill.id === 'local-demo')?.source, 'local')
   const catalog = skillCatalog(config, dataDir)
   assert.equal(catalog.find((item) => item.id === 'local-demo')?.enabled, false)
   assert.equal(catalog.find((item) => item.source === 'bundled')?.enabled, true)
+})
+
+test('every bundled skill has a unique id, a routable description and an English mirror', () => {
+  const skills = bundledSkills()
+  assert.ok(skills.length >= 12)
+  const seen = new Set()
+  for (const skill of skills) {
+    assert.ok(!seen.has(skill.id), `duplicate bundled skill id: ${skill.id}`)
+    seen.add(skill.id)
+    assert.match(skill.id, /^d365-agent-[a-z0-9-]+$/)
+    // The description is the routing signal: too short says nothing about when
+    // to use it, too long gets truncated in the catalog.
+    assert.ok(skill.description.length >= 20, `${skill.id}: description too short`)
+    assert.ok(skill.description.length <= 200, `${skill.id}: description too long`)
+    // Both language editions are shipped; a half-translated skill is a bug.
+    const english = parseSkillFile(readFileSync(join(dirname(skill.path), 'SKILL.en.md'), 'utf8'))
+    assert.equal(english.name, skill.id)
+    assert.ok(english.description.length > 0)
+    assert.ok(english.body.length > 200, `${skill.id}: English mirror too thin`)
+  }
 })

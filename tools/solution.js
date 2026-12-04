@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { DvError } from '../lib/errors.js'
 import { json, table } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
-import { assertPlanUsable, createPlan, finishPlan, listPlans, loadPlan } from '../lib/plans.js'
+import { cancelPlan, claimPlan, createPlan, finishPlan, listPlans, loadPlan } from '../lib/plans.js'
 import { textOut } from '../lib/tool-runtime.js'
 
 const ACTIONS = ['list', 'show', 'components', 'create', 'update', 'plan-add-components', 'publish', 'export', 'import', 'execute', 'cancel']
@@ -215,33 +215,33 @@ export function register(ctx, runtime) {
       if (args.action === 'execute') {
         const plan = await loadPlanChecked(runtime, args.planId)
         assertCapability(config.policy, key, 'solution.write')
-        assertPlanUsable(plan, { envKey: key, envUrl: env.url })
         if (plan.kind !== 'solution-add') throw new DvError(`计划 ${plan.id} 不是组件添加计划。`, { code: 'bad-plan' })
         const confirmed = await runtime.confirm(ctx, exec, {
           header: '向解决方案添加组件',
           question: `把 ${plan.payload.components.length} 个组件加入 ${plan.payload.solution}？`,
-          detail: `环境：${key}（${env.url}）\n\n${describeComponents(plan)}`,
+          detail: `环境：${key}（${env.url}）\n计划：${plan.id}（载荷摘要 ${plan.hash.slice(0, 12)}）\n\n${describeComponents(plan)}`,
           exec,
         })
         if (!confirmed) return textOut('已取消。')
+        const claimed = await claimPlan(runtime, plan.id, { envKey: key, envUrl: env.url, kind: 'solution-add' })
         const added = []
         try {
-          for (const item of plan.payload.components) {
+          for (const item of claimed.payload.components) {
             await runtime.gateway.request(key, env, {
               method: 'POST',
               path: 'AddSolutionComponent',
-              body: { ComponentId: item.id, ComponentType: item.type, SolutionUniqueName: plan.payload.solution, AddRequiredComponents: false, DoNotIncludeSubcomponents: true },
+              body: { ComponentId: item.id, ComponentType: item.type, SolutionUniqueName: claimed.payload.solution, AddRequiredComponents: false, DoNotIncludeSubcomponents: true },
               capability: 'solution.write',
               signal,
               tool: 'dv_solution',
-              planId: plan.id,
+              planId: claimed.id,
             })
             added.push(item.id)
           }
-          await finishPlan(runtime, plan, { status: 'done', result: { added } })
-          return textOut(`已添加 ${added.length} 个组件到 ${plan.payload.solution}。注意：完整性与依赖问题要导出到目标环境时才会暴露。`)
+          await finishPlan(runtime, claimed, 'executed', { added })
+          return textOut(`已添加 ${added.length} 个组件到 ${claimed.payload.solution}。注意：完整性与依赖问题要导出到目标环境时才会暴露。`)
         } catch (error) {
-          await finishPlan(runtime, plan, { status: 'failed', error: error?.message })
+          await finishPlan(runtime, claimed, 'unknown', { added, error: error?.message ?? String(error) })
           throw error
         }
       }
@@ -319,8 +319,8 @@ export function register(ctx, runtime) {
 
       if (args.action === 'cancel') {
         const plan = await loadPlanChecked(runtime, args.planId)
-        if (plan.status === 'pending') await finishPlan(runtime, plan, { status: 'canceled' })
-        return textOut(`计划 ${plan.id} 已取消。`)
+        const closed = await cancelPlan(runtime, plan.id, 'cancelled from chat')
+        return textOut(`计划 ${plan.id} 已作废（当前：${closed.status}）。`)
       }
 
       throw new DvError(`未知 action：${args.action}`, { code: 'bad-action' })

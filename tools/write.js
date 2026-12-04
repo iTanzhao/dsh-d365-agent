@@ -7,14 +7,21 @@
  * environment before the first write. A batch is capped at 1000 records: above
  * that it is a migration, not a write.
  */
+import { createHash } from 'node:crypto'
 import { DvError } from '../lib/errors.js'
 import { assertEntityName, assertRecordKey, json, table } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
-import { assertPlanUsable, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
+import { capabilityForRelationship } from '../lib/relationships.js'
+import { assertPlanUsable, claimPlan, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
 import { textOut } from '../lib/tool-runtime.js'
 
 const ACTIONS = ['create', 'update', 'upsert', 'associate', 'disassociate', 'plan-batch', 'execute']
 const MAX_BATCH = 1000
+
+/** Short digest of what a card is asking approval for. */
+function digestOf(value) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 12)
+}
 
 function setOf(entity) {
   const name = assertEntityName(entity)
@@ -24,6 +31,7 @@ function setOf(entity) {
 async function preflight(runtime, envKey) {
   const config = await runtime.cfg()
   assertCapability(config.policy, envKey, 'data.write')
+  return config
 }
 
 /** Turn `{ 'name@odata.bind': ... }`-free plain values into a writable body. */
@@ -116,10 +124,23 @@ export function register(ctx, runtime) {
         if (args.action === 'update' && !recordId) {
           throw new DvError('update 需要 id。', { code: 'bad-args' })
         }
+        const shown = json(values)
+        const digest = digestOf(values)
+        const truncated = shown.includes('已截断')
+        const detail = [
+          `环境: ${key}（${env.url}）`,
+          `操作: ${args.action.toUpperCase()} ${set}${recordId ? `(${recordId})` : ''}`,
+          `载荷摘要: sha256:${digest}`,
+          '值:',
+          shown,
+        ]
+        if (truncated) {
+          detail.push('', '注意：上面显示的内容因过长被截断；批准针对的是上面的摘要。需要逐条核对全文时，改用 plan-batch 生成计划，在设置页“待执行计划”里查看完整载荷。')
+        }
         const confirmed = await runtime.confirm(ctx, exec, {
           header: `${args.action === 'create' ? '创建' : '修改'} ${set}`,
           question: `${args.action === 'create' ? '创建一条' : `修改 ${recordId}`} ${args.entity} 记录？`,
-          detail: `环境: ${key}（${env.url}）\n操作: ${args.action.toUpperCase()} ${set}${recordId ? `(${recordId})` : ''}\n值:\n${json(values)}`,
+          detail: detail.join('\n'),
           exec,
         })
         if (!confirmed) return textOut('已取消，未写入任何内容。')
@@ -147,7 +168,7 @@ export function register(ctx, runtime) {
         const confirmed = await runtime.confirm(ctx, exec, {
           header: `Upsert ${set}`,
           question: `按 ${recordKey} 写入 ${args.entity}：存在则更新，不存在则创建？`,
-          detail: `环境: ${key}（${env.url}）\n值:\n${json(values)}`,
+          detail: `环境: ${key}（${env.url}）\n载荷摘要: sha256:${digestOf(values)}\n值:\n${json(values)}`,
           exec,
         })
         if (!confirmed) return textOut('已取消，未写入任何内容。')
@@ -185,11 +206,24 @@ export function register(ctx, runtime) {
         const recordKey = assertRecordKey(args.id)
         const targetSet = setOf(args.targetEntity)
         const targetKey = assertRecordKey(args.targetId)
-        await preflight(runtime, key)
+        const config = await preflight(runtime, key)
+        // Some relationships *are* security administration; the class must be
+        // `security.write`, not `data.write`, even though the verb is "associate".
+        const sensitive = capabilityForRelationship(args.relationship)
+        if (sensitive) assertCapability(config.policy, key, sensitive)
+        const detail = [
+          `环境: ${key}（${env.url}）`,
+          `源: ${set}(${recordKey})`,
+          `目标: ${targetSet}(${targetKey})`,
+          `导航属性: ${args.relationship}`,
+        ]
+        if (sensitive) {
+          detail.push('', '注意：这条关系属于安全配置（角色/团队/字段安全配置文件）。批准后立即改变相关主体的有效权限，影响所有依赖它的用户。')
+        }
         const confirmed = await runtime.confirm(ctx, exec, {
           header: `${args.action === 'associate' ? '建立' : '解除'}关系`,
           question: `${args.action === 'associate' ? '关联' : '解除关联'} ${set}(${recordKey}) 与 ${targetSet}(${targetKey})？`,
-          detail: `环境: ${key}（${env.url}）\n导航属性: ${args.relationship}`,
+          detail: detail.join('\n'),
           exec,
         })
         if (!confirmed) return textOut('已取消。')
@@ -248,59 +282,86 @@ export function register(ctx, runtime) {
       if (args.action === 'execute') {
         if (!args.planId) throw new DvError('execute 需要 planId。', { code: 'bad-args' })
         const plan = await loadPlan(runtime, args.planId)
+        if (plan.kind !== 'batch-write') {
+          throw new DvError(`计划 ${plan.id} 不是批量写入计划（${plan.kind}）。`, { code: 'plan-kind', hint: '用 dv_write action=plan-batch 生成计划。' })
+        }
         assertPlanUsable(plan, { envKey: key, envUrl: env.url })
         await preflight(runtime, key)
         const records = plan.payload.records ?? []
+        const creates = records.filter((record) => !record.id).length
+        const updates = records.length - creates
         const sample = records.slice(0, 3).map(summarizeRecord).join('\n')
         const onError = args.onError === 'continue' ? 'continue' : 'abort'
+        const detail = [
+          `计划：${plan.id}（载荷摘要 ${plan.hash.slice(0, 12)}）`,
+          `环境：${key}（${env.url}）`,
+          `目标：${plan.payload.set}`,
+          `创建 ${creates} 条，更新 ${updates} 条。`,
+          `失败策略: ${onError === 'abort' ? '遇到失败立即停止' : '继续并记录失败'}。`,
+          '',
+          '示例（前 3 条，完整载荷可用设置页「待执行计划 → 查看」逐条核对）:',
+          sample,
+        ]
         const confirmed = await runtime.confirm(ctx, exec, {
           header: `执行批量写入 ${plan.id}`,
           question: `向 ${key}（${env.url}）的 ${plan.payload.set} 写入 ${records.length} 条记录？`,
-          detail: `创建 ${records.filter((record) => !record.id).length} 条，更新 ${records.filter((record) => record.id).length} 条。\n失败策略: ${onError === 'abort' ? '遇到失败立即停止' : '继续并记录失败'}。\n示例:\n${sample}`,
+          detail: detail.join('\n'),
           exec,
         })
         if (!confirmed) return textOut(`已取消执行 ${plan.id}，未写入任何内容。`)
 
+        // Approval happened; claim the plan atomically (re-reads, re-validates
+        // status/expiry/env/hash) so a cancel during the card or a second
+        // runner cannot slip through.
+        const claimed = await claimPlan(runtime, plan.id, { envKey: key, envUrl: env.url, kind: 'batch-write' })
         const outcomes = []
         let stopped = false
-        for (const record of records) {
-          if (stopped) {
-            outcomes.push({ index: record.index, action: record.id ? 'update' : 'create', status: 'skipped' })
-            continue
-          }
-          try {
-            if (record.id) {
-              await runtime.gateway.request(key, env, {
-                method: 'PATCH',
-                path: `${plan.payload.set}(${record.id})`,
-                body: record.values,
-                capability: 'data.write',
-                signal,
-                tool: 'dv_write',
-                planId: plan.id,
-              })
-              outcomes.push({ index: record.index, id: record.id, action: 'update', status: 'ok' })
-            } else {
-              const response = await runtime.gateway.request(key, env, {
-                method: 'POST',
-                path: plan.payload.set,
-                body: record.values,
-                headers: { Prefer: 'return=representation' },
-                capability: 'data.write',
-                signal,
-                tool: 'dv_write',
-                planId: plan.id,
-              })
-              outcomes.push({ index: record.index, id: response.data?.accountid, action: 'create', status: 'ok' })
+        try {
+          for (const record of claimed.payload.records ?? []) {
+            if (stopped) {
+              outcomes.push({ index: record.index, action: record.id ? 'update' : 'create', status: 'skipped' })
+              continue
             }
-          } catch (error) {
-            outcomes.push({ index: record.index, action: record.id ? 'update' : 'create', status: 'failed', error: error?.message ?? String(error) })
-            if (onError === 'abort') stopped = true
+            try {
+              if (record.id) {
+                await runtime.gateway.request(key, env, {
+                  method: 'PATCH',
+                  path: `${claimed.payload.set}(${record.id})`,
+                  body: record.values,
+                  capability: 'data.write',
+                  signal,
+                  tool: 'dv_write',
+                  planId: claimed.id,
+                })
+                outcomes.push({ index: record.index, id: record.id, action: 'update', status: 'ok' })
+              } else {
+                const response = await runtime.gateway.request(key, env, {
+                  method: 'POST',
+                  path: claimed.payload.set,
+                  body: record.values,
+                  headers: { Prefer: 'return=representation' },
+                  capability: 'data.write',
+                  signal,
+                  tool: 'dv_write',
+                  planId: claimed.id,
+                })
+                outcomes.push({ index: record.index, id: response.data?.accountid, action: 'create', status: 'ok' })
+              }
+            } catch (error) {
+              outcomes.push({ index: record.index, action: record.id ? 'update' : 'create', status: 'failed', error: error?.message ?? String(error) })
+              if (onError === 'abort') stopped = true
+            }
           }
+        } catch (error) {
+          await finishPlan(runtime, claimed, 'unknown', {
+            error: error?.message ?? String(error),
+            completed: outcomes.filter((item) => item.status === 'ok').length,
+          })
+          throw error
         }
         const done = outcomes.filter((item) => item.status === 'ok').length
         const failed = outcomes.filter((item) => item.status === 'failed').length
-        await finishPlan(runtime, plan, failed > 0 && onError === 'abort' ? 'failed' : 'done', { outcomes })
+        await finishPlan(runtime, claimed, failed > 0 && onError === 'abort' ? 'failed' : 'executed', { outcomes })
         return textOut(`批量执行完成：成功 ${done}，失败 ${failed}。\n${table(outcomes, [
           { key: 'index', label: '#' },
           { key: 'action', label: '动作' },

@@ -18,7 +18,7 @@
  */
 import { DvError } from '../lib/errors.js'
 import { assertEntityName, assertRecordKey, table } from '../lib/format.js'
-import { assertPlanUsable, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
+import { assertPlanUsable, claimPlan, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
 import { assertCapability } from '../lib/policy.js'
 import { textOut } from '../lib/tool-runtime.js'
 
@@ -232,34 +232,78 @@ async function executePlan({ runtime, key, env, args, exec }) {
     await finishPlan(runtime, plan, 'aborted', { reason: 'recount-exceeded-cap', count, cap })
     throw new DvError(`执行前复算匹配 ${count} 条，超过计划上限 ${cap} 条，已中止。`, { code: 'too-many-matches' })
   }
+
+  const sample = count === 0
+    ? []
+    : await matching(runtime, key, env, info.set, payload.idName ?? info.idName, filter, Math.min(SAMPLE, count), exec?.signal)
+  const detail = [
+    `计划：${plan.id}（载荷摘要 ${plan.hash.slice(0, 12)}）`,
+    `环境：${key}（${env.url}）`,
+    `筛选：${filter}`,
+    `当前匹配：${count} 条（上限 ${cap}）`,
+  ]
+  if (sample.length) detail.push(`样例 id：\n${sample.join('\n')}${count > sample.length ? `\n… 共 ${count} 条` : ''}`)
+  detail.push('', '批准后仍会按执行那一刻的数据复算，实际删除条数以复算为准；级联删除按关系设置生效，相关记录可能一并删除。')
+  const confirmed = await runtime.confirm(ctx, exec, {
+    header: `按筛选删除 ${info.set}`,
+    question: `删除 ${key}（${env.url}）中匹配「${filter}」的 ${count} 条记录？`,
+    detail: detail.join('\n'),
+    exec,
+  })
+  if (!confirmed) return textOut(`已取消，计划 ${plan.id} 仍然可用（10 分钟内有效）。`)
   if (count === 0) {
     await finishPlan(runtime, plan, 'executed', { deleted: 0 })
-    return textOut('执行前复算匹配 0 条，没有记录需要删除。')
+    return textOut('批准时复算匹配 0 条，没有记录需要删除。')
   }
 
-  const ids = await matching(runtime, key, env, info.set, payload.idName ?? info.idName, filter, count, exec?.signal)
+  // Approval happened; now re-read + re-validate + claim atomically. The plan
+  // may have been cancelled, expired, or claimed by another run while the card
+  // was open.
+  const claimed = await claimPlan(runtime, plan.id, { envKey: key, envUrl: env.url, kind: 'delete-filter' })
   const outcomes = []
-  for (const batch of chunk(ids, MAX_IDS)) {
-    for (const [index, id] of batch.entries()) {
-      try {
-        await runtime.gateway.request(key, env, {
-          method: 'DELETE',
-          path: `${info.set}(${id})`,
-          capability: 'data.delete',
-          signal: exec?.signal,
-          tool: 'dv_delete',
-          planId: plan.id,
-        })
-        outcomes.push({ index, id, status: 'deleted' })
-      } catch (error) {
-        outcomes.push({ index, id, status: 'failed', error: error?.message ?? String(error) })
+  try {
+    const recount = await runtime.gateway.count(key, env, info.set, { query: { $filter: filter }, signal: exec?.signal, tool: 'dv_delete' })
+    if (recount > cap) {
+      await finishPlan(runtime, claimed, 'aborted', { reason: 'recount-exceeded-cap', count: recount, cap })
+      throw new DvError(`批准后复算匹配 ${recount} 条，超过计划上限 ${cap} 条，已中止。`, { code: 'too-many-matches' })
+    }
+    if (recount === 0) {
+      await finishPlan(runtime, claimed, 'executed', { deleted: 0 })
+      return textOut('批准后复算匹配 0 条，没有记录需要删除。')
+    }
+    const ids = await matching(runtime, key, env, info.set, payload.idName ?? info.idName, filter, recount, exec?.signal)
+    for (const batch of chunk(ids, MAX_IDS)) {
+      for (const [index, id] of batch.entries()) {
+        try {
+          await runtime.gateway.request(key, env, {
+            method: 'DELETE',
+            path: `${info.set}(${id})`,
+            capability: 'data.delete',
+            signal: exec?.signal,
+            tool: 'dv_delete',
+            planId: claimed.id,
+          })
+          outcomes.push({ index, id, status: 'deleted' })
+        } catch (error) {
+          outcomes.push({ index, id, status: 'failed', error: error?.message ?? String(error) })
+        }
       }
     }
+  } catch (error) {
+    // Some rows may already be gone: record "unknown", never leave the plan
+    // looking runnable, so a retry cannot delete twice.
+    await finishPlan(runtime, claimed, 'unknown', {
+      error: error?.message ?? String(error),
+      attempted: outcomes.length,
+      completed: outcomes.filter((item) => item.status === 'deleted').length,
+    })
+    throw error
   }
+
   const deleted = outcomes.filter((item) => item.status === 'deleted').length
   const failed = outcomes.length - deleted
-  await finishPlan(runtime, plan, 'executed', { deleted, failed, filter })
-  const lines = [`删除完成（计划 ${plan.id}）：成功 ${deleted}，失败 ${failed}。`, `筛选：${filter}`]
+  await finishPlan(runtime, claimed, 'executed', { deleted, failed, filter })
+  const lines = [`删除完成（计划 ${claimed.id}）：成功 ${deleted}，失败 ${failed}。`, `筛选：${filter}`]
   if (failed) lines.push(table(outcomes.filter((item) => item.status === 'failed'), [
     { key: 'id', label: 'id' },
     { key: 'error', label: '错误' },

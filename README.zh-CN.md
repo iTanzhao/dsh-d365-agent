@@ -4,7 +4,7 @@
 
 DeepSeek Harness（DSH）插件，做 Dynamics 365 / Dataverse 的事：**34 个受控原语**、用 Markdown 写的**技能**、本地配置页。所有调用走同一个网关，所有写操作一律 *计划 → 确认 → 执行*。
 
-状态：**alpha 0.3.0**，见 [CHANGELOG](CHANGELOG.zh-CN.md)。
+状态：**alpha 0.4.0**，见 [CHANGELOG](CHANGELOG.zh-CN.md)。
 
 - 架构：[docs/architecture.zh-CN.md](docs/architecture.zh-CN.md)
 - 验收记录：[docs/acceptance.zh-CN.md](docs/acceptance.zh-CN.md)
@@ -106,13 +106,29 @@ dv_env action=set-permission environment=dev capability=data.write enabled=true
 
 ## 技能
 
-插件自带 3 个内置技能：
+插件自带 12 个内置技能。每个技能都是「适用场景 / 前置检查 / 步骤 / 成功校验 / 失败与回滚」五段，边界写明"做不到的事请去 UI"，不编造替代路径。
+
+基础流程：
 
 - `d365-agent-changes`——通用变更流程：先读结构 → 计划 → 确认 → 执行 → 发布并验证。
 - `d365-agent-metadata-compare`——对比两个环境，输出并排差异与风险提示。
 - `d365-agent-migration`——跨环境搬记录：先对齐结构，再按批迁移并抽样验证。
 
+日常运维与治理（为什么这样拆、哪些刻意不做，见 [docs/xrmtoolbox-skills.zh-CN.md](docs/xrmtoolbox-skills.zh-CN.md)）：
+
+- `d365-agent-bulk-edit`——批量改数 / 批量删除：计数抽样 → 旧值快照 → 分批计划 → 执行并核对失败明细。
+- `d365-agent-query-analysis`——查询与数据画像：OData、FetchXML 关联聚合、按视图口径计数。
+- `d365-agent-plugin-troubleshooting`——插件与异步作业排障：注册面 → 跟踪日志 → 异步作业 → 才动注册。
+- `d365-agent-solution-release`——解决方案发布：导入预演 → 导出 → 导入 → 跟作业 → 按实体发布 → 采样验证。
+- `d365-agent-security-review`——权限核查：用户角色与团队继承、权限深度、跨环境对比、记录级与列级。
+- `d365-agent-field-usage`——列的引用面：改属性前先查表单/视图/流程/插件对它的依赖。
+- `d365-agent-metadata-docs`——元数据文档：表列字典、选项集、关系级联、Mermaid ERD。
+- `d365-agent-audit-investigation`——审计追溯：单条时间线、按人/时段查、旧值→新值、定向回滚计划。
+- `d365-agent-webresource-maintenance`——Web 资源发布：查引用、备份、小步写入、发布、强刷回归。
+
 在设置页「技能」里管理：启停、用文件选择器导入本地 `.md`、更新、删除；内置技能只能停用不能删除。改动只影响本机，新会话需重启 DSH。
+
+加一个内置技能只需在 `skills/<名字>/` 放下 `SKILL.md`（英文镜像 `SKILL.en.md` 可选但建议成对），加载器自动发现，不需要改代码。
 
 本地技能放在 `<数据目录>/skills/*.md`；社区技能是 `other_skills/` 下经 PR 合并的 Markdown。
 
@@ -120,6 +136,8 @@ dv_env action=set-permission environment=dev capability=data.write enabled=true
 
 - 窗体：`dv_form` 只改**主窗体**的字段（加/删/改显示名），自定义子窗体、分栏布局、设计器级操作仍在浏览器里做。
 - 不做 N:N 数据迁移；不做云流编辑、SSRS 报表、备份恢复、环境生命周期（PPAC）。
+- 没有 ribbon diff、站点地图、图表/仪表板的写入口；不能删列、改列类型、配自动编号、建备用键、上传程序集——这些都在 UI 或解决方案里做。
+- 删除没有回收站兜底：`dv_delete` 的计划先给条数和样例 id，执行即最终。
 - 直连拦截能识别把 org URL 当参数传的常见形态；手写 `curl` 仍可绕过。网关不是网络边界。
 - `dv_invoke` 是逃生口不是万能钥匙：未登记消息按 `message-unclassified` 拒绝。
 - 翻译：Web API 没有翻译包导入导出，`dv_translate` 只改显示名标签。

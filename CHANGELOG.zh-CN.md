@@ -2,6 +2,39 @@
 
 # 变更记录
 
+## 0.4.1（alpha）— 2026-12-04
+
+### 安全与可靠性修复
+
+- **按条件删除补上确认。** `dv_delete action=execute` 现在和按 id 删除一样弹确认卡：计划 id、载荷摘要、环境、筛选条件、**当前**匹配数与样例 id；确认后复算，超出上限中止而不是照删。
+- **安全类关联不能再借 `data.write` 蒙混。** `dv_write action=associate` 命中 `systemuserroles_association`、`teamroles_association`、`systemuserprofiles_association`、`teamprofiles_association`、`teammembership_association` 时必须另有 `security.write`，确认卡写明它属于安全配置；网关按请求路径同样兜底，对任何调用者生效。
+- **计划单次执行、崩溃安全。** `claimPlan` 先加锁、锁内重读计划、重验状态/过期/环境/摘要，再落 `executing`；批量写、条件删、元数据、CSV 导入、解决方案加组件全部改用它。执行中途崩溃留下 `unknown`，不会被悄悄重跑；人可在设置页核对后标记已核对。
+- **作废与执行的竞态关闭。** 两者都走计划锁：先到先得，后到者收到明确原因；已过期的计划仍然可以作废。
+- **分页不会带走 token。** `@odata.nextLink` 只在指向当前环境的 `/api/` 根时才会跟随，且不允许链接里带凭据。
+
+### 审批透明度
+
+- 确认卡带载荷的 `sha256` 摘要，预览被截断时明确提示；设置页可以查看计划的真实载荷（批量写 200 条 / 删除 500 个 id），并能对中断的计划写备注后标记已核对，备注进审计。
+
+### 质量
+
+- 测试 28 项全过；`plans.test.js` 覆盖单次认领、篡改检测、过期、作废与执行互斥、关系与链接守卫。
+
+## 0.4.0（alpha）— 2026-12-04
+
+### 新增技能
+
+- 9 个新内置技能，全部按「适用场景 / 前置检查 / 步骤 / 成功校验 / 失败与回滚」五段撰写，中英双语成对：
+  `d365-agent-bulk-edit`、`d365-agent-query-analysis`、`d365-agent-plugin-troubleshooting`、`d365-agent-solution-release`、`d365-agent-security-review`、`d365-agent-field-usage`、`d365-agent-metadata-docs`、`d365-agent-audit-investigation`、`d365-agent-webresource-maintenance`。
+- 每个技能都写明原语做不到的步骤（ribbon diff、删列、自动编号、程序集上传、回收站等），指到 UI 或解决方案，不给绕路方案。
+- 新增 `docs/xrmtoolbox-skills.zh-CN.md` / `docs/xrmtoolbox-skills.md`：能力选型矩阵（约 45 项，✅ 可技能化 / 🟡 部分覆盖 / ✗ 不做）与取舍理由，供以后新增技能时对照。
+
+### 质量与修复
+
+- 技能加载器改为扫描 `skills/` 下的目录（`bundledSkillDirs()`），新增内置技能不再需要改代码；目录里没有 `SKILL.md` 会被忽略。
+- 新测试：内置技能 id 唯一、description 长度在可路由区间、英文镜像必须成对存在。
+- 测试 21 项全过（core 9 / tools 1 / confirm 4 / auth 3 / compare 4）。
+
 ## 0.3.0（alpha）— 2026-12-04
 
 ### 新增原语

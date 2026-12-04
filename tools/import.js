@@ -16,7 +16,7 @@ import { Buffer } from 'node:buffer'
 import { DvError } from '../lib/errors.js'
 import { assertEntityName, json, table } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
-import { assertPlanUsable, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
+import { claimPlan, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
 import { textOut } from '../lib/tool-runtime.js'
 
 const ACTIONS = ['plan-import', 'execute', 'status', 'export']
@@ -297,24 +297,26 @@ export function register(ctx, runtime) {
       if (args.action === 'execute') {
         if (!args.planId) throw new DvError('execute 需要 planId。', { code: 'bad-args' })
         const plan = await loadPlan(runtime, args.planId)
-        assertPlanUsable(plan, { envKey: key, envUrl: env.url })
         assertCapability(config.policy, key, 'data.write')
         const rows = csvRows(plan.payload.csv).rows
         const confirmed = await runtime.confirm(ctx, exec, {
           header: `执行 CSV 导入 ${plan.id}`,
           question: `把 ${rows} 条记录${plan.payload.mode === 'update' ? '更新到' : '导入到'} ${key}（${env.url}）的 ${plan.payload.entity}？`,
-          detail: `列映射：${Object.entries(plan.payload.mapping).map(([from, to]) => `${from}→${to}`).join('，')}\n导入由平台引擎执行；逐行失败不写入，可在 status 里查看原因。`,
+          detail: `计划：${plan.id}（载荷摘要 ${plan.hash.slice(0, 12)}）\n列映射：${Object.entries(plan.payload.mapping).map(([from, to]) => `${from}→${to}`).join('，')}\n导入由平台引擎执行；逐行失败不写入，可在 status 里查看原因。`,
           exec,
         })
         if (!confirmed) return textOut(`已取消执行 ${plan.id}，未导入任何内容。`)
 
+        // Claim after approval: the plan may have expired, been cancelled, or
+        // been taken while the card was open.
+        const claimed = await claimPlan(runtime, plan.id, { envKey: key, envUrl: env.url, kind: 'import-csv' })
         try {
-          const result = await executePipeline(runtime, key, env, plan, signal)
-          await finishPlan(runtime, plan, 'done', result)
+          const result = await executePipeline(runtime, key, env, claimed, signal)
+          await finishPlan(runtime, claimed, 'executed', result)
           const c = result.counts
           return textOut([
             `导入完成：${result.name}`,
-            `目标：${key} / ${plan.payload.entity}（${plan.payload.mode}）`,
+            `目标：${key} / ${claimed.payload.entity}（${claimed.payload.mode}）`,
             `结果：共 ${c.totalcount ?? '?'}，成功 ${c.successcount ?? 0}，失败 ${c.failurecount ?? 0}，部分失败 ${c.partialfailurecount ?? 0}`,
             `状态：${STATUS[c.statuscode] ?? c.statuscode} / ${PROCESSING[c.processingstatus] ?? c.processingstatus}`,
             `importId: ${result.importId}`,
@@ -322,7 +324,7 @@ export function register(ctx, runtime) {
             (c.failurecount ?? 0) > 0 ? '有失败行：用 dv_import action=status importId 看逐行原因。' : '',
           ].filter(Boolean).join('\n'))
         } catch (error) {
-          await finishPlan(runtime, plan, 'failed', { error: error?.message ?? String(error) })
+          await finishPlan(runtime, claimed, 'unknown', { error: error?.message ?? String(error) })
           throw error
         }
       }

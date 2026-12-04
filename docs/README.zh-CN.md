@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | 运行时架构 | [architecture.md](architecture.md) | [architecture.zh-CN.md](architecture.zh-CN.md) |
 | 验收记录（0.3.0） | [acceptance.md](acceptance.md) | [acceptance.zh-CN.md](acceptance.zh-CN.md) |
+| XrmToolBox 工具选型与技能（0.4.0） | [xrmtoolbox-skills.md](xrmtoolbox-skills.md) | [xrmtoolbox-skills.zh-CN.md](xrmtoolbox-skills.zh-CN.md) |
 | 变更日志 | [../CHANGELOG.md](../CHANGELOG.md) | [../CHANGELOG.zh-CN.md](../CHANGELOG.zh-CN.md) |
 | 架构图（两页：运行时 + 原语表） | [d365-agent.drawio](d365-agent.drawio) | — |
 

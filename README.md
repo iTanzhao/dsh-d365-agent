@@ -4,7 +4,7 @@
 
 A DeepSeek Harness (DSH) plugin for Dynamics 365 / Dataverse: **34 gated primitives**, Markdown **skills** for the workflows, and a local settings page. Every call goes through one gateway, and every write is *plan → confirm → execute*.
 
-Status: **alpha 0.3.0**. See [CHANGELOG.md](CHANGELOG.md).
+Status: **alpha 0.4.0**. See [CHANGELOG.md](CHANGELOG.md).
 
 - Architecture: [docs/architecture.md](docs/architecture.md)
 - Acceptance run: [docs/acceptance.md](docs/acceptance.md)
@@ -106,13 +106,29 @@ Writes share one contract: plan → confirm → execute; metadata and batch plan
 
 ## Skills
 
-Three built-in skills ship with the plugin:
+Twelve built-in skills ship with the plugin. Each one follows the same five sections — when to use / pre-checks / steps / verify / failure and rollback — and each states what it cannot do instead of inventing a detour.
+
+Core workflows:
 
 - `d365-agent-changes` — the generic change workflow: read structure → plan → confirm → execute → publish and verify.
 - `d365-agent-metadata-compare` — compare two environments and produce a difference table with risk notes.
 - `d365-agent-migration` — move records between environments: align structure first, migrate in batches, sample-verify.
 
+Day-to-day operations and governance (why they are split this way and what is deliberately left out: [docs/xrmtoolbox-skills.md](docs/xrmtoolbox-skills.md)):
+
+- `d365-agent-bulk-edit` — bulk update / bulk delete: count and sample → snapshot old values → batched plan → execute and reconcile failures.
+- `d365-agent-query-analysis` — queries and data profiling: OData, FetchXML joins and aggregates, counting by a view's own definition.
+- `d365-agent-plugin-troubleshooting` — plug-in and async job triage: registration → trace logs → async jobs → only then change registration.
+- `d365-agent-solution-release` — solution release: import rehearsal → export → import → track the job → publish per entity → sample-verify.
+- `d365-agent-security-review` — access review: user roles and team inheritance, privilege depth, cross-environment diffs, record and column level.
+- `d365-agent-field-usage` — a column's blast radius: who references it in forms, views, flows and plug-in steps before you change it.
+- `d365-agent-metadata-docs` — metadata documentation: dictionaries, option sets, relationship cascades, Mermaid ERD.
+- `d365-agent-audit-investigation` — audit tracing: single-record timelines, queries by user/window, old→new values, a targeted rollback plan.
+- `d365-agent-webresource-maintenance` — web resource publishing: find references, back up, write in small steps, publish, hard-refresh regress.
+
 Manage them on the settings page (**Skills** tab): enable/disable, import a local `.md` via file picker, update, delete. Built-in skills can only be disabled, not deleted. Changes are local; restart DSH for new sessions.
+
+Adding a built-in skill is just a `skills/<name>/SKILL.md` (plus an optional `SKILL.en.md` mirror): the loader discovers directories, so no code change is needed.
 
 Local skills live in `<data dir>/skills/*.md`; community skills are Markdown files under `other_skills/` merged by pull request.
 
@@ -120,6 +136,8 @@ Local skills live in `<data dir>/skills/*.md`; community skills are Markdown fil
 
 - FormXml: `dv_form` edits fields on the **main form** only (add/remove/relabel). Custom sub-forms, multi-column layout and designer-level work stay in the browser.
 - No N:N data migration; no cloud-flow editing, SSRS reports, backup/restore or environment lifecycle (PPAC).
+- No ribbon diff, site map or chart/dashboard writes; no column deletion or type change; no auto-number, alternate keys or assembly upload — those steps belong to the UI or a solution.
+- Deletes have no recycle bin behind them: `dv_delete` plans show count and sample ids, and execution is final.
 - The direct-access guard catches common tool arguments that point at an org URL; a hand-written `curl` can still bypass it. The gateway is not a network boundary.
 - `dv_invoke` is an escape hatch, not a master key: unknown messages are refused by `message-unclassified`.
 - Translation: the Web API exposes no translation zip import/export, so `dv_translate` edits display labels only.

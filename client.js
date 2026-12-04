@@ -151,9 +151,20 @@ window.__ModuleLoader__.load({
         'plans.head.created': 'Created',
         'plans.head.expires': 'Expires',
         'plans.head.actions': 'Actions',
-        'plans.desc': 'Plans are produced by the write tools in chat; each runs once, is bound to its environment, and expires after 10 minutes. This page lists and cancels them only — executing happens in chat, where the confirmation card explains the change.',
+        'plans.desc': 'Plans are produced by the write tools in chat; each runs once, is bound to its environment, and expires after 10 minutes. A plan that is running or whose result is unknown needs a human check: verify in the environment, then mark it checked. Executing happens in chat — this page only inspects, cancels, and records checks.',
         'plans.empty': 'No pending plans. Plans appear when a write is drafted; they stay valid for 10 minutes.',
         'plans.cancel': 'Cancel',
+        'plans.cancelConfirm': 'Cancel plan {id}? Nothing has been written yet.',
+        'plans.head.status': 'Status',
+        'plans.status.pending': 'Pending',
+        'plans.status.executing': 'Running',
+        'plans.status.unknown': 'Unknown',
+        'plans.view': 'View',
+        'plans.viewTitle': 'Plan {id}',
+        'plans.viewClose': 'Close',
+        'plans.viewTruncated': 'Showing the first {shown} of {total}; the rest stays in the plan file.',
+        'plans.resolve': 'Mark checked',
+        'plans.resolveNote': 'What did you verify? (recorded in the plan and the audit log)',
         'audit.desc': 'Audit is local only: who, which environment, which operation class, and the outcome. An administrator can change the cloud without this machine, so it is a trail, not a boundary.',
         'audit.empty': 'No audit entries yet. Every Dataverse request and configuration change appends one line.',
       },
@@ -268,9 +279,20 @@ window.__ModuleLoader__.load({
         'plans.head.created': '创建',
         'plans.head.expires': '过期',
         'plans.head.actions': '操作',
-        'plans.desc': '计划由对话里的写工具生成，只能执行一次、绑定环境并在 10 分钟后过期。这里只展示与作废；执行请在对话里完成，确认卡会说明将要发生的改动。',
+        'plans.desc': '计划由对话里的写工具生成，只能执行一次、绑定环境并在 10 分钟后过期。执行中或结果未知的计划需要人工核对：到环境里确认实际结果，再标记已核对。执行只能在对话里完成；这里只查看、作废和记录核对，不做执行。',
         'plans.empty': '没有待执行的计划。写下操作时才会生成计划，10 分钟内有效。',
         'plans.cancel': '作废',
+        'plans.cancelConfirm': '作废计划 {id}？还没有写入任何内容。',
+        'plans.head.status': '状态',
+        'plans.status.pending': '待执行',
+        'plans.status.executing': '执行中',
+        'plans.status.unknown': '结果未知',
+        'plans.view': '查看',
+        'plans.viewTitle': '计划 {id}',
+        'plans.viewClose': '关闭',
+        'plans.viewTruncated': '只显示前 {shown} 条（共 {total} 条），其余仍在计划文件里。',
+        'plans.resolve': '标记已核对',
+        'plans.resolveNote': '你核对到的结果（会记入计划和审计）',
         'audit.desc': '审计只记本机：谁、哪个环境、哪类操作、结果。管理员能绕过本机策略直接改云端，所以它是留痕工具，不是安全边界。',
         'audit.empty': '还没有审计记录。每次 Dataverse 请求与配置变更都会记一行。',
       },
@@ -830,6 +852,7 @@ window.__ModuleLoader__.load({
       useLocaleRevision()
       const [plans, setPlans] = useState(null)
       const [busy, setBusy] = useState('')
+      const [detail, setDetail] = useState(null)
 
       const load = useCallback(async () => {
         try {
@@ -842,11 +865,10 @@ window.__ModuleLoader__.load({
 
       useEffect(() => { load() }, [load])
 
-      const cancel = async (planId) => {
+      const run = async (planId, fn) => {
         setBusy(planId)
         try {
-          const data = await api('POST', '/plans/cancel', { planId })
-          setPlans(data.plans)
+          await fn()
         } catch (error) {
           onError(error.message)
         } finally {
@@ -854,20 +876,56 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const cancel = (planId) => {
+        if (!window.confirm(t('plans.cancelConfirm', { id: planId }))) return
+        run(planId, async () => {
+          const data = await api('POST', '/plans/cancel', { planId })
+          setPlans(data.plans)
+        })
+      }
+
+      const view = (planId) => run(planId, async () => {
+        setDetail(await api('POST', '/plans/detail', { planId }))
+      })
+
+      const resolve = (planId) => {
+        const note = window.prompt(t('plans.resolveNote'), '')
+        if (note === null) return
+        run(planId, async () => {
+          await api('POST', '/plans/resolve', { planId, note })
+          setDetail(null)
+          await load()
+        })
+      }
+
       if (!plans) return h('div', { style: S.hint }, t('loading'))
-      if (plans.length === 0) return h('div', { style: S.hint }, t('plans.empty'))
+      if (plans.length === 0 && !detail) return h('div', { style: S.hint }, t('plans.empty'))
 
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
         h('p', { style: S.desc }, t('plans.desc')),
-        h(Table, { head: [t('plans.head.plan'), t('plans.head.kind'), t('plans.head.env'), t('plans.head.summary'), t('plans.head.created'), t('plans.head.expires'), t('plans.head.actions')] },
+        plans.length === 0 ? null : h(Table, { head: [t('plans.head.plan'), t('plans.head.kind'), t('plans.head.status'), t('plans.head.env'), t('plans.head.summary'), t('plans.head.created'), t('plans.head.expires'), t('plans.head.actions')] },
           plans.map((plan) => h('tr', { key: plan.id },
             h('td', { style: S.td }, h('code', null, plan.id)),
             h('td', { style: S.td }, plan.kind),
+            h('td', { style: S.td }, t(`plans.status.${plan.status ?? 'pending'}`)),
             h('td', { style: S.td }, plan.env),
             h('td', { style: S.td }, plan.summary),
             h('td', { style: S.td }, String(plan.at).replace('T', ' ').slice(0, 19)),
             h('td', { style: S.td }, String(plan.expiresAt).replace('T', ' ').slice(0, 19)),
-            h('td', { style: S.td }, h('button', { style: S.btn('danger'), onClick: () => cancel(plan.id), disabled: busy === plan.id }, t('plans.cancel')))))))
+            h('td', { style: S.td },
+              h('div', { style: { display: 'flex', gap: '4px', flexWrap: 'nowrap' } },
+                h('button', { style: S.btn(), onClick: () => view(plan.id), disabled: busy === plan.id }, t('plans.view')),
+                plan.status === 'pending'
+                  ? h('button', { style: S.btn('danger'), onClick: () => cancel(plan.id), disabled: busy === plan.id }, t('plans.cancel'))
+                  : (plan.status === 'executing' || plan.status === 'unknown')
+                    ? h('button', { style: S.btn('danger'), onClick: () => resolve(plan.id), disabled: busy === plan.id }, t('plans.resolve'))
+                    : null))))),
+        detail ? h('div', { style: { border: `1px solid ${T.border}`, borderRadius: '8px', padding: '8px 12px', background: 'var(--dsw-alias-bg-elevated, rgba(0,0,0,0.03))' } },
+          h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
+            h('strong', null, t('plans.viewTitle', { id: detail.plan.id })),
+            h('button', { style: S.btn(), onClick: () => setDetail(null) }, t('plans.viewClose'))),
+          h('pre', { style: { margin: '6px 0 0', maxHeight: '360px', overflow: 'auto', fontSize: '12px', whiteSpace: 'pre-wrap' } },
+            JSON.stringify(detail.plan ?? detail, null, 2))) : null)
     }
 
     /** ---- Audit ----------------------------------------------------------- */
