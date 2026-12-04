@@ -1,173 +1,854 @@
-<mxfile host="Electron">
-  <diagram name="第 1 页" id="5ZcD5eEhviMItntQ_U_x">
-    <mxGraphModel dx="2410" dy="2591" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1740" pageHeight="1600" math="0" shadow="0">
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-04T18:00:00.000Z" agent="dsh" version="24.7.8">
+  <diagram id="运行时架构" name="运行时架构">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1560" pageHeight="1010" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
-
-        <mxCell id="title" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=18;fontStyle=1;" value="D365 Agent 架构 · v0.2" vertex="1">
-          <mxGeometry height="34" width="1620" x="60" y="14" as="geometry" />
+        <mxCell id="t1" value="D365 Agent 运行时架构" style="text;html=1;fontSize=26;fontStyle=1;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="60" y="24" width="900" height="40" as="geometry" />
         </mxCell>
-        <mxCell id="sub" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=11;fontColor=#666666;" value="2026-12-04 · 与 docs/architecture.md 一致 · 形态：DSH 插件（Host 进程）" vertex="1">
-          <mxGeometry height="24" width="1620" x="60" y="50" as="geometry" />
+        <mxCell id="t1s" value="单进程 DSH 插件 ｜ 34 个受控原语 ｜ 15 个操作类 ｜ 写操作一律 计划 → 确认 → 执行" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="60" y="68" width="1200" height="24" as="geometry" />
         </mxCell>
-
-        <mxCell id="actor" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;" value="聊天用户" vertex="1">
-          <mxGeometry height="100" width="80" x="90" y="86" as="geometry" />
+        <mxCell id="user" value="聊天用户" style="shape=actor;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="250" y="112" width="60" height="60" as="geometry" />
         </mxCell>
-        <mxCell id="form" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;" value="入口：对话里由 Agent 调用 dv_* 工具 ｜ Agent 通过 dv_skill_catalog / dv_skill_read 发现技能（技能只教流程，不给新权限）" vertex="1">
-          <mxGeometry height="56" width="1000" x="220" y="96" as="geometry" />
+        <mxCell id="entry" value="&lt;b&gt;DSH Agent 会话（模型）&lt;/b&gt;&lt;br&gt;读技能说明书 → 选工具 → 调用 dv_* 原语&lt;br&gt;不直连 Dataverse，不持有任何凭据" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="60" y="200" width="370" height="96" as="geometry" />
         </mxCell>
-
-        <mxCell id="skills" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;verticalAlign=top;fontStyle=1;fontSize=13;" value="技能层 Skill（Markdown 说明书，无脚本）" vertex="1">
-          <mxGeometry height="250" width="1120" x="60" y="200" as="geometry" />
+        <mxCell id="skills" value="&lt;b&gt;技能层（Markdown 说明书，无脚本）&lt;/b&gt;&lt;br&gt;自带 5 个 · 社区 other_skills/ · 本地 &amp;lt;数据目录&amp;gt;/skills&lt;br&gt;只注入上下文；技能只能调用已登记工具，不给新权限" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#eef4fb;strokeColor=#6c8ebf;dashed=1;fontSize=11;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="360" width="370" height="96" as="geometry" />
         </mxCell>
-        <mxCell id="builtin" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;align=left;verticalAlign=top;fontSize=11;spacingLeft=8;spacingTop=6;" value="&lt;b&gt;自带技能 builtin（随插件发布）&lt;/b&gt;&lt;br&gt;&lt;br&gt;· 跨环境数据迁移&lt;br&gt;· 元数据对照&lt;br&gt;· 常规变更流程（写前确认 / 查结构 / 诊断）" vertex="1">
-          <mxGeometry height="150" width="340" x="80" y="240" as="geometry" />
+        <mxCell id="tools" value="&lt;b&gt;工具层 · 34 个受控原语（按对象域分组）&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#f5f5f5;strokeColor=#666666;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="470" y="200" width="450" height="460" as="geometry" />
         </mxCell>
-        <mxCell id="community" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;align=left;verticalAlign=top;fontSize=11;spacingLeft=8;spacingTop=6;" value="&lt;b&gt;社区技能 community&lt;/b&gt;&lt;br&gt;&lt;br&gt;· other_skills/ 下 *.md&lt;br&gt;· 走 PR，合并 = 审批&lt;br&gt;· PR 只准改 other_skills/**" vertex="1">
-          <mxGeometry height="150" width="330" x="440" y="240" as="geometry" />
+        <mxCell id="g1" value="&lt;b&gt;数据与记录 9&lt;/b&gt;&lt;br&gt;dv_query · dv_write · dv_delete · dv_access · dv_state&lt;br&gt;dv_attachment · dv_activity · dv_queue · dv_duplicate" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;fontColor=#2d4a20;" vertex="1" parent="1">
+          <mxGeometry x="484" y="248" width="422" height="56" as="geometry" />
         </mxCell>
-        <mxCell id="local" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;align=left;verticalAlign=top;fontSize=11;spacingLeft=8;spacingTop=6;" value="&lt;b&gt;项目本地技能 local&lt;/b&gt;&lt;br&gt;&lt;br&gt;· 仓库 .d365/skills/*.md&lt;br&gt;· 仅本机生效、记录来源与 hash&lt;br&gt;· 优先级 local &amp;gt; community &amp;gt; builtin" vertex="1">
-          <mxGeometry height="150" width="370" x="790" y="240" as="geometry" />
+        <mxCell id="g2" value="&lt;b&gt;元数据与界面 7&lt;/b&gt;&lt;br&gt;dv_metadata_read · dv_metadata_write · dv_form · dv_view&lt;br&gt;dv_webresource · dv_translate · dv_fieldsecurity" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="484" y="310" width="422" height="56" as="geometry" />
         </mxCell>
-        <mxCell id="skillNote" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=9;fontColor=#666666;" value="启停 / 新增技能需重开会话；技能不新增权限、不能绕过门；效果不可验证——用真实场景验收" vertex="1">
-          <mxGeometry height="30" width="1080" x="80" y="404" as="geometry" />
+        <mxCell id="g3" value="&lt;b&gt;平台与自动化 3&lt;/b&gt;&lt;br&gt;dv_invoke · dv_workflow · dv_pluginreg" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;fontColor=#4a3550;" vertex="1" parent="1">
+          <mxGeometry x="484" y="372" width="422" height="56" as="geometry" />
         </mxCell>
-
-        <mxCell id="gates" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;verticalAlign=top;fontStyle=1;fontSize=13;" value="准入层 · 三重门（每次调用都过，权限的唯一来源）" vertex="1">
-          <mxGeometry height="190" width="1120" x="60" y="470" as="geometry" />
+        <mxCell id="g4" value="&lt;b&gt;运维与排障 8&lt;/b&gt;&lt;br&gt;dv_env · dv_job · dv_diag · dv_audit · dv_org&lt;br&gt;dv_import · dv_search · dv_whoami" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f5f5f5;strokeColor=#999999;fontSize=10;fontColor=#444444;" vertex="1" parent="1">
+          <mxGeometry x="484" y="434" width="422" height="56" as="geometry" />
         </mxCell>
-        <mxCell id="g1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;align=left;verticalAlign=top;fontSize=11;spacingLeft=8;spacingTop=6;" value="&lt;b&gt;① 环境门&lt;/b&gt;&lt;br&gt;&lt;br&gt;环境已注册 · 凭据有效&lt;br&gt;策略按操作系统用户隔离" vertex="1">
-          <mxGeometry height="110" width="340" x="80" y="510" as="geometry" />
+        <mxCell id="g5" value="&lt;b&gt;解决方案与安全 2&lt;/b&gt;&lt;br&gt;dv_solution · dv_security" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=10;fontColor=#7a4a00;" vertex="1" parent="1">
+          <mxGeometry x="484" y="496" width="422" height="56" as="geometry" />
         </mxCell>
-        <mxCell id="g2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;align=left;verticalAlign=top;fontSize=11;spacingLeft=8;spacingTop=6;" value="&lt;b&gt;② 能力门&lt;/b&gt;&lt;br&gt;&lt;br&gt;环境 × 操作类矩阵&lt;br&gt;写类默认关，开不开由使用者决定" vertex="1">
-          <mxGeometry height="110" width="340" x="440" y="510" as="geometry" />
+        <mxCell id="g6" value="&lt;b&gt;对照与预演 5&lt;/b&gt;&lt;br&gt;dv_diff · dv_assess · dv_chart · dv_dashboard · dv_sitemap" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;fontColor=#6b5200;" vertex="1" parent="1">
+          <mxGeometry x="484" y="558" width="422" height="56" as="geometry" />
         </mxCell>
-        <mxCell id="g3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;align=left;verticalAlign=top;fontSize=11;spacingLeft=8;spacingTop=6;" value="&lt;b&gt;③ 确认门&lt;/b&gt;&lt;br&gt;&lt;br&gt;写类先出计划：总量 / 样本 / 旧值→新值 / 级联影响&lt;br&gt;确认后执行；token 绑 hash，10 分钟过期" vertex="1">
-          <mxGeometry height="110" width="360" x="800" y="510" as="geometry" />
+        <mxCell id="toolsFoot" value="写工具：计划 → 确认 → 执行（10 分钟过期）｜读工具：只读，默认放行" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="484" y="618" width="422" height="18" as="geometry" />
         </mxCell>
-        <mxCell id="gateNote" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=9;fontColor=#666666;" value="任一未过 → 拒绝：permission-denied / not-allowed / confirmation-required，附 hint；没有旁路" vertex="1">
-          <mxGeometry height="26" width="1080" x="80" y="628" as="geometry" />
+        <mxCell id="gw" value="&lt;b&gt;网关 · 唯一 Dataverse 出口&lt;/b&gt;&lt;br&gt;每次工具执行都经过这里：判权限、管凭据、留审计" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#f5f5f5;strokeColor=#666666;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="960" y="200" width="250" height="460" as="geometry" />
         </mxCell>
-
-        <mxCell id="tools" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;verticalAlign=top;fontStyle=1;fontSize=13;" value="工具层 · 原语（P0 13 个，全部支持批量；写工具一律 计划 → 确认 → 执行）" vertex="1">
-          <mxGeometry height="560" width="1120" x="60" y="680" as="geometry" />
+        <mxCell id="gw1" value="&lt;b&gt;① 环境门&lt;/b&gt;&lt;br&gt;环境已注册 · 凭据可解出" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;fontColor=#2d4a20;" vertex="1" parent="1">
+          <mxGeometry x="972" y="244" width="226" height="52" as="geometry" />
         </mxCell>
-        <mxCell id="p01" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" value="&lt;b&gt;dv_query&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:10px'&gt;读数据 · OData / FetchXML · data.read&lt;/font&gt;" vertex="1">
-          <mxGeometry height="62" width="340" x="80" y="720" as="geometry" />
+        <mxCell id="gw2" value="&lt;b&gt;② 能力门&lt;/b&gt;&lt;br&gt;环境 × 操作类 · 写类默认关" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="972" y="306" width="226" height="52" as="geometry" />
         </mxCell>
-        <mxCell id="p02" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" value="&lt;b&gt;dv_write&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:10px'&gt;增 / 改 / upsert / N:N · data.write&lt;/font&gt;" vertex="1">
-          <mxGeometry height="62" width="340" x="80" y="792" as="geometry" />
+        <mxCell id="gw3" value="&lt;b&gt;③ 确认门&lt;/b&gt;&lt;br&gt;写工具先出计划，确认后执行" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=10;fontColor=#7a4a00;" vertex="1" parent="1">
+          <mxGeometry x="972" y="368" width="226" height="52" as="geometry" />
         </mxCell>
-        <mxCell id="p03" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" value="&lt;b&gt;dv_delete&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:10px'&gt;按 ids 删除，级联按关系设置 · data.delete&lt;/font&gt;" vertex="1">
-          <mxGeometry height="62" width="340" x="80" y="864" as="geometry" />
+        <mxCell id="gwn" value="任一未过 → permission-denied /&lt;br&gt;not-allowed / confirmation-required" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;fontColor=#7a2a26;" vertex="1" parent="1">
+          <mxGeometry x="972" y="432" width="226" height="54" as="geometry" />
         </mxCell>
-        <mxCell id="p04" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" value="&lt;b&gt;dv_state&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:10px'&gt;赢单 / 失单 / 解决 / 重开 · data.write&lt;/font&gt;" vertex="1">
-          <mxGeometry height="62" width="340" x="80" y="936" as="geometry" />
+        <mxCell id="gwf" value="认证：应用用户 + 客户端密钥&lt;br&gt;token 缓存 60s ｜ 审计：谁/环境/结果&lt;br&gt;guard 圈住直连尝试（尽力而为）" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="972" y="494" width="226" height="120" as="geometry" />
         </mxCell>
-        <mxCell id="p05" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" value="&lt;b&gt;dv_access&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:10px'&gt;分享 / 改分享 / 分配 · data.access&lt;/font&gt;" vertex="1">
-          <mxGeometry height="62" width="340" x="80" y="1008" as="geometry" />
+        <mxCell id="cloud" value="D365 CE / Dataverse&lt;br&gt;dev · test · prod（不做内置分级）&lt;br&gt;应用用户需在目标组织有最小角色" style="ellipse;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1262" y="330" width="230" height="130" as="geometry" />
         </mxCell>
-
-        <mxCell id="p06" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" value="&lt;b&gt;dv_metadata_read&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:10px'&gt;表结构 / 窗体 / 视图 · metadata.read&lt;/font&gt;" vertex="1">
-          <mxGeometry height="62" width="340" x="440" y="720" as="geometry" />
+        <mxCell id="cfg" value="&lt;b&gt;配置页（loopback Web UI · 按 OS 用户隔离）&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#f5f5f5;strokeColor=#666666;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="60" y="700" width="370" height="240" as="geometry" />
         </mxCell>
-        <mxCell id="p07" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" value="&lt;b&gt;dv_metadata_write&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:10px'&gt;字段 / 选项 / 视图 / formxml · metadata.write&lt;/font&gt;" vertex="1">
-          <mxGeometry height="62" width="340" x="440" y="792" as="geometry" />
+        <mxCell id="cfg0" value="环境：注册 / 认证方式 / 测试连接（dv_whoami）" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9.5;" vertex="1" parent="1">
+          <mxGeometry x="72" y="738" width="346" height="22" as="geometry" />
         </mxCell>
-        <mxCell id="p08" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" value="&lt;b&gt;dv_webresource&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:10px'&gt;Web 资源增改 · webresource.write&lt;/font&gt;" vertex="1">
-          <mxGeometry height="62" width="340" x="440" y="864" as="geometry" />
+        <mxCell id="cfg1" value="权限矩阵：环境 × 操作类，写类默认关" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9.5;" vertex="1" parent="1">
+          <mxGeometry x="72" y="762" width="346" height="22" as="geometry" />
         </mxCell>
-        <mxCell id="p09" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" value="&lt;b&gt;dv_solution&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:10px'&gt;方案 / 组件 / 发布 / 导入导出 · solution.write&lt;/font&gt;" vertex="1">
-          <mxGeometry height="62" width="340" x="440" y="936" as="geometry" />
+        <mxCell id="cfg2" value="待执行计划：列表 / 确认后执行（10 分钟过期）" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9.5;" vertex="1" parent="1">
+          <mxGeometry x="72" y="786" width="346" height="22" as="geometry" />
         </mxCell>
-        <mxCell id="p10" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" value="&lt;b&gt;dv_security&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:10px'&gt;角色 / 团队 / 成员 / 权限 · security.write&lt;/font&gt;" vertex="1">
-          <mxGeometry height="62" width="340" x="440" y="1008" as="geometry" />
+        <mxCell id="cfg3" value="数据：数据目录、凭据来源与状态" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9.5;" vertex="1" parent="1">
+          <mxGeometry x="72" y="810" width="346" height="22" as="geometry" />
         </mxCell>
-
-        <mxCell id="p11" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" value="&lt;b&gt;dv_env&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:10px'&gt;环境注册与连通 · 本地（不过网关）&lt;/font&gt;" vertex="1">
-          <mxGeometry height="62" width="360" x="800" y="720" as="geometry" />
+        <mxCell id="cfg4" value="技能：内置 / 本地 / 社区；启停、导入、更新、删除" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9.5;" vertex="1" parent="1">
+          <mxGeometry x="72" y="834" width="346" height="22" as="geometry" />
         </mxCell>
-        <mxCell id="p12" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" value="&lt;b&gt;dv_whoami&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:10px'&gt;组织 / 应用用户 / 角色 · 本地读取&lt;/font&gt;" vertex="1">
-          <mxGeometry height="62" width="360" x="800" y="792" as="geometry" />
+        <mxCell id="cfg5" value="审计：查看与筛选" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9.5;" vertex="1" parent="1">
+          <mxGeometry x="72" y="858" width="346" height="22" as="geometry" />
         </mxCell>
-        <mxCell id="p13" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" value="&lt;b&gt;dv_invoke&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:10px'&gt;任意消息（按消息表分类）· 按映射&lt;/font&gt;" vertex="1">
-          <mxGeometry height="62" width="360" x="800" y="864" as="geometry" />
+        <mxCell id="cfgNote" value="权限改动即时生效；技能/计划改动重启 DSH 后生效；配置页不直连 Dataverse" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9;" vertex="1" parent="1">
+          <mxGeometry x="72" y="894" width="346" height="30" as="geometry" />
         </mxCell>
-        <mxCell id="opsNote" parent="1" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#ffffff;strokeColor=#999999;align=left;verticalAlign=top;fontSize=9;spacingLeft=6;spacingTop=4;fontColor=#333333;" value="&lt;b&gt;操作类（13 个）&lt;/b&gt;&lt;br&gt;data.read / write / delete / access&lt;br&gt;metadata.read / write · solution.write&lt;br&gt;security.write · webresource.write&lt;br&gt;message.invoke · ops.read / write · data.migrate" vertex="1">
-          <mxGeometry height="62" width="360" x="800" y="936" as="geometry" />
+        <mxCell id="inv" value="&lt;b&gt;两条不变量（代码强制）&lt;/b&gt;&lt;br&gt;1) 写操作必先计划、后确认&lt;br&gt;2) 所有 Dataverse 访问必经网关" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;fontColor=#7a2a26;" vertex="1" parent="1">
+          <mxGeometry x="470" y="700" width="250" height="110" as="geometry" />
         </mxCell>
-        <mxCell id="writeNote" parent="1" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#ffffff;strokeColor=#999999;align=left;verticalAlign=top;fontSize=9;spacingLeft=6;spacingTop=4;fontColor=#333333;" value="&lt;b&gt;写工具通用&lt;/b&gt;&lt;br&gt;批量 ≤1000 / 批 · 事务 changeset&lt;br&gt;逐条结果 · 失败默认继续 · 可回读核对" vertex="1">
-          <mxGeometry height="62" width="360" x="800" y="1008" as="geometry" />
+        <mxCell id="dep" value="&lt;b&gt;形态与安装&lt;/b&gt;&lt;br&gt;单进程 DSH 插件（cordis 补丁）&lt;br&gt;插件代码不热重载，更新后重启 DSH&lt;br&gt;状态按 OS 用户隔离；技能全是 Markdown" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f5f5f5;strokeColor=#999999;fontSize=10;fontColor=#444444;" vertex="1" parent="1">
+          <mxGeometry x="470" y="822" width="250" height="118" as="geometry" />
         </mxCell>
-
-        <mxCell id="p1strip" parent="1" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#fff2cc;strokeColor=#d6b656;align=left;verticalAlign=middle;fontSize=10;spacingLeft=8;" value="&lt;b&gt;P1 增量（已定，随后做）&lt;/b&gt;　原语：dv_job · dv_diag · dv_import · dv_search · dv_org · dv_workflow · dv_pluginreg · dv_snapshot / dv_diff · dv_assess　｜　能力：窗体编辑（formxml 结构化补丁）· 证书认证" vertex="1">
-          <mxGeometry height="64" width="1080" x="80" y="1090" as="geometry" />
+        <mxCell id="audit" value="&lt;b&gt;审计&lt;/b&gt;&lt;br&gt;每个动作记：谁 / 环境 / 工具 / 结果&lt;br&gt;配置变更、拦截、确认都留痕" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;fontColor=#2d4a20;" vertex="1" parent="1">
+          <mxGeometry x="740" y="700" width="180" height="100" as="geometry" />
         </mxCell>
-        <mxCell id="p2strip" parent="1" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#f8cecc;strokeColor=#b85450;align=left;verticalAlign=middle;fontSize=10;spacingLeft=8;" value="&lt;b&gt;P2 增量&lt;/b&gt;　dv_duplicate（重复检测 / Merge 编排）· 委托登录（device code）· 社区 CI · 审计报告" vertex="1">
-          <mxGeometry height="56" width="1080" x="80" y="1160" as="geometry" />
+        <mxCell id="deny" value="&lt;b&gt;拒绝语义&lt;/b&gt;&lt;br&gt;permission-denied&lt;br&gt;not-allowed&lt;br&gt;confirmation-required&lt;br&gt;message-unclassified&lt;br&gt;附 hint：缺哪个权限、去哪开、怎么补" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;fontColor=#7a2a26;" vertex="1" parent="1">
+          <mxGeometry x="940" y="700" width="200" height="150" as="geometry" />
         </mxCell>
-
-        <mxCell id="gateway" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;align=left;verticalAlign=top;fontSize=11;fontStyle=0;spacingLeft=8;spacingTop=6;" value="&lt;b&gt;网关（唯一 Dataverse 网络出口）&lt;/b&gt;&lt;br&gt;&lt;b&gt;认证&lt;/b&gt;：应用用户 + 客户端密钥（secret 存 OS 凭据库；到期只提醒不阻断）　｜　&lt;b&gt;token&lt;/b&gt;：缓存 expiry − 60s&lt;br&gt;&lt;b&gt;审计&lt;/b&gt;：谁 / 环境 / 用途 / 前 N 条样本 / 结果　｜　&lt;b&gt;拦直连&lt;/b&gt;：guard 覆盖旧工具壳与他类 DV 客户端，尽力而为（见 8.2）" vertex="1">
-          <mxGeometry height="120" width="1120" x="60" y="1260" as="geometry" />
+        <mxCell id="bound" value="&lt;b&gt;边界与诚实&lt;/b&gt;&lt;br&gt;不做：PPAC 环境管理 / 备份恢复 / 邮件路由与许可证&lt;br&gt;不做：云流编辑 / DLL 反编译 / Ribbon 设计器&lt;br&gt;guard 圈住直连与旧工具壳，是尽力而为，不是网络隔离" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f5f5f5;strokeColor=#999999;fontSize=10;fontColor=#444444;" vertex="1" parent="1">
+          <mxGeometry x="1150" y="700" width="340" height="150" as="geometry" />
         </mxCell>
-
-        <mxCell id="cloud" parent="1" style="ellipse;shape=cloud;whiteSpace=wrap;html=1;perimeter=cloudPerimeter;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="&lt;b&gt;D365 CE / Dataverse&lt;/b&gt;&lt;br&gt;dev · test · prod（不预置环境分级）&lt;br&gt;应用用户需在组织内建好并给最小角色" vertex="1">
-          <mxGeometry height="130" width="560" x="340" y="1420" as="geometry" />
+        <mxCell id="legend" value="绿=数据 · 蓝=元数据 · 紫=平台 · 灰=运维 · 橙=方案与安全 · 黄=对照预演" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9;" vertex="1" parent="1">
+          <mxGeometry x="60" y="962" width="600" height="20" as="geometry" />
         </mxCell>
-
-        <mxCell id="cfg" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;verticalAlign=top;fontStyle=1;fontSize=13;" value="配置页面（loopback Web UI，按 OS 用户）" vertex="1">
-          <mxGeometry height="430" width="460" x="1220" y="100" as="geometry" />
-        </mxCell>
-        <mxCell id="cfgR1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#999999;align=left;fontSize=10;spacingLeft=6;" value="环境：注册 / 编辑 / 测试连接（返回 whoami）/ 认证方式（v1 仅密钥）" vertex="1">
-          <mxGeometry height="50" width="420" x="1240" y="140" as="geometry" />
-        </mxCell>
-        <mxCell id="cfgR2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#999999;align=left;fontSize=10;spacingLeft=6;" value="权限矩阵：环境 × 操作类；写类默认关；每环境独立勾选" vertex="1">
-          <mxGeometry height="50" width="420" x="1240" y="200" as="geometry" />
-        </mxCell>
-        <mxCell id="cfgR3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#999999;align=left;fontSize=10;spacingLeft=6;" value="待确认：计划列表 / 确认执行 / 过期作废" vertex="1">
-          <mxGeometry height="50" width="420" x="1240" y="260" as="geometry" />
-        </mxCell>
-        <mxCell id="cfgR4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#999999;align=left;fontSize=10;spacingLeft=6;" value="Skill 管理：内置 / 社区 / 本地；启停（需重开会话）" vertex="1">
-          <mxGeometry height="50" width="420" x="1240" y="320" as="geometry" />
-        </mxCell>
-        <mxCell id="cfgR5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#999999;align=left;fontSize=10;spacingLeft=6;" value="审计：调用流水，含被拦下的尝试" vertex="1">
-          <mxGeometry height="50" width="420" x="1240" y="380" as="geometry" />
-        </mxCell>
-        <mxCell id="cfgNote" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=9;fontColor=#666666;" value="页面与执行共用同一份策略；改权限即时生效，技能除外" vertex="1">
-          <mxGeometry height="30" width="420" x="1240" y="470" as="geometry" />
-        </mxCell>
-
-        <mxCell id="inv" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;align=left;verticalAlign=top;fontSize=11;spacingLeft=8;spacingTop=6;" value="&lt;b&gt;两条不变量（代码强制，不可配置）&lt;/b&gt;&lt;br&gt;&lt;br&gt;1）写操作必先计划、后确认&lt;br&gt;&lt;br&gt;2）所有 Dataverse 访问必经网关&lt;br&gt;&lt;br&gt;&lt;font style='font-size:9px'&gt;内置安全规则不是 skill，不可停用&lt;/font&gt;" vertex="1">
-          <mxGeometry height="180" width="460" x="1220" y="560" as="geometry" />
-        </mxCell>
-
-        <mxCell id="err" parent="1" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#ffffff;strokeColor=#999999;align=left;verticalAlign=top;fontSize=11;spacingLeft=8;spacingTop=6;" value="&lt;b&gt;拒绝类型&lt;/b&gt;&lt;br&gt;permission-denied · not-allowed&lt;br&gt;confirmation-required · message-unclassified&lt;br&gt;&lt;font style='font-size:9px'&gt;附 hint：缺哪个权限、去哪开、怎么补&lt;/font&gt;" vertex="1">
-          <mxGeometry height="120" width="460" x="1220" y="770" as="geometry" />
-        </mxCell>
-
-        <mxCell id="legend" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=top;fontSize=10;fontColor=#333333;" value="&lt;b&gt;图例&lt;/b&gt;&lt;br&gt;绿底 = P0 已定　｜　黄虚线 = P1　｜　红虚线 = P2&lt;br&gt;虚线框 = 后续版本；本图对应 docs/architecture.md&lt;br&gt;&lt;font style='font-size:9px'&gt;技能只有 Markdown，无脚本；社区技能随 PR 分发&lt;/font&gt;" vertex="1">
-          <mxGeometry height="130" width="460" x="1220" y="920" as="geometry" />
-        </mxCell>
-
-        <mxCell id="e1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;strokeWidth=1.5;" edge="1" source="actor" target="skills">
+        <mxCell id="e1" value="" style="endArrow=block;html=1;strokeColor=#333333;strokeWidth=1;" edge="1" parent="1" source="user" target="entry">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;strokeWidth=1.5;" edge="1" source="skills" target="gates">
+        <mxCell id="e2" value="调用 dv_*" style="endArrow=block;html=1;strokeColor=#333333;fontSize=10;" edge="1" parent="1" source="entry" target="tools">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;strokeWidth=1.5;" edge="1" source="gates" target="tools">
+        <mxCell id="e3" value="注入" style="endArrow=block;html=1;strokeColor=#6c8ebf;dashed=1;fontSize=9;fontColor=#4a6f9e;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="skills" target="entry">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;strokeWidth=1.5;" edge="1" source="tools" target="gateway">
+        <mxCell id="e4" value="执行" style="endArrow=block;html=1;strokeColor=#333333;fontSize=10;" edge="1" parent="1" source="tools" target="gw">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;strokeWidth=1.5;" edge="1" source="gateway" target="cloud">
+        <mxCell id="e5" value="" style="endArrow=block;html=1;strokeColor=#333333;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="gw" target="cloud">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e6" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;strokeWidth=1.5;dashed=1;strokeColor=#d79b00;" edge="1" source="cfg" target="gates">
+        <mxCell id="e6" value="" style="endArrow=block;html=1;strokeColor=#82b366;dashed=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="audit" target="gw">
           <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="原语总表" name="原语总表">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1700" pageHeight="1286" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="t2" value="D365 Agent 原语总表（34 个）" style="text;html=1;fontSize=26;fontStyle=1;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="60" y="20" width="900" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="t2s" value="能力按 15 个操作类控制；写类默认关，逐环境开启；技能只能调用这里的工具" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="60" y="64" width="1200" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="h1" value="原语" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#333333;fontColor=#ffffff;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="60" y="100" width="130" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="h2" value="动作 / 用途" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#333333;fontColor=#ffffff;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="190" y="100" width="720" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="h3" value="所需能力" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#333333;fontColor=#ffffff;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="910" y="100" width="320" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="h4" value="类型" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#333333;fontColor=#ffffff;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="100" width="80" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="band0" value="数据与记录（9）" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fontSize=11;fontStyle=1;fillColor=#d5e8d4;strokeColor=#999999;" vertex="1" parent="1">
+          <mxGeometry x="60" y="130" width="1250" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="n0" value="dv_query" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="154" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d0" value="查询 / 计数 / 分组 / FetchXML / 分页" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="154" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c0" value="data.read" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="154" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y0" value="读" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="154" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n1" value="dv_write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="182" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d1" value="增 / 改 / upsert / 关联 / N:N 关联 / 批量" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="182" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c1" value="data.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="182" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y1" value="写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="182" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n2" value="dv_delete" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="210" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d2" value="显式 ids 或按条件（计划）删除" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="210" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c2" value="data.delete" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="210" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y2" value="写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="210" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n3" value="dv_access" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="238" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d3" value="分享 / 改分享 / 收回 / 负责人" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="238" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c3" value="data.access" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="238" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y3" value="写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="238" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n4" value="dv_state" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="266" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d4" value="赢单 / 失单 / 关闭 / 重开" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="266" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c4" value="data.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="266" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y4" value="写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="266" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n5" value="dv_attachment" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="294" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d5" value="附件与文件列的读 / 存 / 删" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="294" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c5" value="data.read · data.write · data.delete" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="294" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y5" value="读写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="294" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n6" value="dv_activity" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="322" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d6" value="任务 / 电话 / 预约 / 邮件" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="322" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c6" value="data.read · data.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="322" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y6" value="读写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="322" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n7" value="dv_queue" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="350" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d7" value="队列与队列项" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="350" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c7" value="data.read" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="350" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y7" value="读" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="350" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n8" value="dv_duplicate" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="378" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d8" value="查重规则 / 查重 / 合并" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="378" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c8" value="data.read · data.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="378" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y8" value="读写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="378" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="band9" value="元数据与界面（7）" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fontSize=11;fontStyle=1;fillColor=#dae8fc;strokeColor=#999999;" vertex="1" parent="1">
+          <mxGeometry x="60" y="406" width="1250" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="n9" value="dv_metadata_read" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="430" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d9" value="表 / 列 / 窗体 / 视图 / 选项集" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="430" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c9" value="metadata.read" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="430" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y9" value="读" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="430" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n10" value="dv_metadata_write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="458" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d10" value="列 / 选项 / 表 / 关系 / 发布" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="458" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c10" value="metadata.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="458" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y10" value="写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="458" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n11" value="dv_form" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="486" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d11" value="主窗体字段增删改 + 发布" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="486" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c11" value="metadata.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="486" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y11" value="写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="486" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n12" value="dv_view" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="514" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d12" value="系统视图增删改 + 发布" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="514" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c12" value="metadata.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="514" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y12" value="写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="514" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n13" value="dv_webresource" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="542" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d13" value="Web 资源文本增改" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="542" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c13" value="metadata.read · webresource.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="542" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y13" value="写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="542" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n14" value="dv_translate" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="570" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d14" value="本地化显示名（仅显示名）" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="570" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c14" value="metadata.read · metadata.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="570" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y14" value="写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="570" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n15" value="dv_fieldsecurity" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="598" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d15" value="字段安全配置文件与列权限" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="598" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c15" value="data.read · data.write · data.delete" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="598" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y15" value="写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="598" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="band16" value="平台与自动化（3）" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fontSize=11;fontStyle=1;fillColor=#e1d5e7;strokeColor=#999999;" vertex="1" parent="1">
+          <mxGeometry x="60" y="626" width="1250" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="n16" value="dv_invoke" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="650" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d16" value="任意消息（按分类表；未登记默认拒绝）" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="650" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c16" value="message.invoke" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="650" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y16" value="写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="650" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n17" value="dv_workflow" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="678" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d17" value="工作流 / 业务规则：查看与启停" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="678" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c17" value="workflow.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="678" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y17" value="写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="678" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n18" value="dv_pluginreg" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="706" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d18" value="插件步骤 / 映像：查看与增删改" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="706" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c18" value="plugin.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="706" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y18" value="写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="706" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="band19" value="运维与排障（8）" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fontSize=11;fontStyle=1;fillColor=#f5f5f5;strokeColor=#999999;" vertex="1" parent="1">
+          <mxGeometry x="60" y="734" width="1250" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="n19" value="dv_env" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="758" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d19" value="本地环境注册与连通（不过网关）" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="758" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c19" value="本地（不联网）" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="758" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y19" value="本地" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="758" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n20" value="dv_job" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="786" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d20" value="系统作业：列表 / 详情 / 取消" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="786" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c20" value="ops.read · ops.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="786" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y20" value="读写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="786" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n21" value="dv_diag" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="814" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d21" value="插件跟踪日志与失败作业" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="814" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c21" value="ops.read" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="814" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y21" value="读" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="814" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n22" value="dv_audit" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="842" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d22" value="平台审计记录" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="842" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c22" value="data.read" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="842" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y22" value="读" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="842" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n23" value="dv_org" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="870" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d23" value="组织设置与版本" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="870" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c23" value="data.read" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="870" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y23" value="读" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="870" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n24" value="dv_import" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="898" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d24" value="CSV 导入 / 导出（平台引擎）" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="898" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c24" value="data.read · data.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="898" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y24" value="读写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="898" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n25" value="dv_search" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="926" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d25" value="组织全文检索" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="926" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c25" value="data.read" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="926" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y25" value="读" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="926" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n26" value="dv_whoami" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="954" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d26" value="应用用户 / 组织 / 角色" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="954" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c26" value="data.read" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="954" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y26" value="读" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="954" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="band27" value="解决方案与安全（2）" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fontSize=11;fontStyle=1;fillColor=#ffe6cc;strokeColor=#999999;" vertex="1" parent="1">
+          <mxGeometry x="60" y="982" width="1250" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="n27" value="dv_solution" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1006" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d27" value="方案 / 组件 / 发布 / 导出 / 导入" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="1006" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c27" value="solution.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="1006" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y27" value="写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="1006" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n28" value="dv_security" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1034" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d28" value="角色 / 团队 / 成员 / 权限" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="1034" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c28" value="security.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="1034" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y28" value="写" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="1034" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="band29" value="对照与预演（5）" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fontSize=11;fontStyle=1;fillColor=#fff2cc;strokeColor=#999999;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1062" width="1250" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="n29" value="dv_diff" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1086" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d29" value="两环境表 / 列 / 选项集 / 视图差异" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="1086" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c29" value="metadata.read" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="1086" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y29" value="读" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="1086" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n30" value="dv_assess" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1114" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d30" value="解决方案导入预演（不导入）" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="1114" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c30" value="metadata.read · solution.write" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="1114" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y30" value="读" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="1114" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n31" value="dv_chart" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1142" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d31" value="系统 / 个人图表" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="1142" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c31" value="data.read" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="1142" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y31" value="读" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="1142" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n32" value="dv_dashboard" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1170" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d32" value="仪表板布局与部件" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="1170" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c32" value="data.read" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="1170" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y32" value="读" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="1170" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n33" value="dv_sitemap" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=11;fontStyle=1;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1198" width="130" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="d33" value="站点地图与模型驱动应用" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="190" y="1198" width="720" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c33" value="data.read" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=8;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;fontColor=#7a5200;" vertex="1" parent="1">
+          <mxGeometry x="910" y="1198" width="320" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="y33" value="读" style="rounded=0;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#cccccc;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="1198" width="80" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="p2foot" value="类型说明：写=计划 → 确认 → 执行；读=只读；本地=不过网关。批量与多步写一律走计划-确认-执行。" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1232" width="1250" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="cap" value="&lt;b&gt;操作类（15 个，按环境独立开启）&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#f5f5f5;strokeColor=#666666;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1350" y="100" width="300" height="320" as="geometry" />
+        </mxCell>
+        <mxCell id="cap0" value="数据：data.read / write / delete / access / migrate" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9.5;" vertex="1" parent="1">
+          <mxGeometry x="1364" y="136" width="272" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="cap1" value="元数据：metadata.read / write / webresource.write" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9.5;" vertex="1" parent="1">
+          <mxGeometry x="1364" y="186" width="272" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="cap2" value="平台：solution.write / security.write / message.invoke" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9.5;" vertex="1" parent="1">
+          <mxGeometry x="1364" y="236" width="272" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="cap3" value="自动化：workflow.write / plugin.write" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9.5;" vertex="1" parent="1">
+          <mxGeometry x="1364" y="286" width="272" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="cap4" value="运维：ops.read / ops.write" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9.5;" vertex="1" parent="1">
+          <mxGeometry x="1364" y="336" width="272" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="capNote" value="写类默认关；开启只能由人在配置页操作；skill 不给权限。" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9;" vertex="1" parent="1">
+          <mxGeometry x="1364" y="386" width="272" height="44" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="准入与确认" name="准入与确认">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="t3" value="准入与确认（权限模型）" style="text;html=1;fontSize=26;fontStyle=1;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="60" y="24" width="900" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="t3s" value="工具调用先过三道门；权限只能由人在配置页开启，技能与模型都改不了它" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="60" y="68" width="1200" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;工具调用&lt;/b&gt;&lt;br&gt;模型或技能发起 dv_* 调用&lt;br&gt;参数先做 schema 校验" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="60" y="130" width="250" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;① 环境门&lt;/b&gt;&lt;br&gt;环境已注册&lt;br&gt;凭据可解出（配置 / 密钥文件 / 环境变量）" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;fontColor=#2d4a20;" vertex="1" parent="1">
+          <mxGeometry x="350" y="130" width="250" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;② 能力门&lt;/b&gt;&lt;br&gt;环境 × 操作类&lt;br&gt;读默认开、写默认关" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="640" y="130" width="250" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;③ 确认门（仅写）&lt;/b&gt;&lt;br&gt;先出计划，人确认后执行&lt;br&gt;10 分钟有效、单次使用" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=10;fontColor=#7a4a00;" vertex="1" parent="1">
+          <mxGeometry x="930" y="130" width="250" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;执行 + 审计&lt;/b&gt;&lt;br&gt;网关发请求&lt;br&gt;成功与拒绝都留痕" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f5f5f5;strokeColor=#999999;fontSize=10;fontColor=#444444;" vertex="1" parent="1">
+          <mxGeometry x="1220" y="130" width="250" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="s0x" value="" style="endArrow=block;html=1;strokeColor=#333333;" edge="1" parent="1" source="s1" target="s2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="s1x" value="" style="endArrow=block;html=1;strokeColor=#333333;" edge="1" parent="1" source="s2" target="s3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="s2x" value="" style="endArrow=block;html=1;strokeColor=#333333;" edge="1" parent="1" source="s3" target="s4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="s3x" value="" style="endArrow=block;html=1;strokeColor=#333333;" edge="1" parent="1" source="s4" target="s5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d1" value="&lt;b&gt;环境门怎么判&lt;/b&gt;&lt;br&gt;注册存在 → 凭据可解析 → 租户/云匹配 → token 可续&lt;br&gt;失败：环境未注册或凭据无效 → 先去「环境 → 测试连接」" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;fontColor=#2d4a20;" vertex="1" parent="1">
+          <mxGeometry x="60" y="280" width="380" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="d2" value="&lt;b&gt;能力门怎么判&lt;/b&gt;&lt;br&gt;读 config.permissions[环境][操作类]；写类默认 false；未登记的能力直接拒绝&lt;br&gt;失败 hint：缺哪个权限、去哪个页面开、开完要怎么重试" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="460" y="280" width="420" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="d3" value="&lt;b&gt;确认门怎么判&lt;/b&gt;&lt;br&gt;计划含：摘要 / 总量 / 样例 / 旧值→新值 / 级联影响&lt;br&gt;token = SHA-256(计划)；执行前重校验 hash、过期、能力" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=10;fontColor=#7a4a00;" vertex="1" parent="1">
+          <mxGeometry x="900" y="280" width="440" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="cap" value="&lt;b&gt;15 个操作类（按环境独立开启）&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#f5f5f5;strokeColor=#666666;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="60" y="440" width="600" height="360" as="geometry" />
+        </mxCell>
+        <mxCell id="cap0" value="&lt;b&gt;数据&lt;/b&gt;　data.read · data.write · data.delete · data.access · data.migrate" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="72" y="480" width="470" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="capd0" value="读开 / 写关" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9;" vertex="1" parent="1">
+          <mxGeometry x="548" y="488" width="96" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="cap1" value="&lt;b&gt;元数据&lt;/b&gt;　metadata.read · metadata.write · webresource.write" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f5f5f5;strokeColor=#999999;fontSize=10;fontColor=#444444;" vertex="1" parent="1">
+          <mxGeometry x="72" y="536" width="470" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="capd1" value="读开 / 写关" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9;" vertex="1" parent="1">
+          <mxGeometry x="548" y="544" width="96" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="cap2" value="&lt;b&gt;平台&lt;/b&gt;　solution.write · security.write · message.invoke" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="72" y="592" width="470" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="capd2" value="关" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9;" vertex="1" parent="1">
+          <mxGeometry x="548" y="600" width="96" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="cap3" value="&lt;b&gt;自动化&lt;/b&gt;　workflow.write · plugin.write" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f5f5f5;strokeColor=#999999;fontSize=10;fontColor=#444444;" vertex="1" parent="1">
+          <mxGeometry x="72" y="648" width="470" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="capd3" value="关" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9;" vertex="1" parent="1">
+          <mxGeometry x="548" y="656" width="96" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="cap4" value="&lt;b&gt;运维&lt;/b&gt;　ops.read · ops.write" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="72" y="704" width="470" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="capd4" value="读开 / 写关" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9;" vertex="1" parent="1">
+          <mxGeometry x="548" y="712" width="96" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="capn" value="读类可以关（缩小面）；写类只能由人在页面开；model 与 skill 无权改。&lt;br&gt;开一个写类 = 该环境该类的全部写操作都可用，范围要最小。" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9;" vertex="1" parent="1">
+          <mxGeometry x="72" y="760" width="570" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="store" value="&lt;b&gt;策略存在哪&lt;/b&gt;&lt;br&gt;config.json → permissions: { 环境: { 操作类: bool } }&lt;br&gt;页面改动即时生效并记审计；随数据目录迁移&lt;br&gt;代码里没有“默认允许写”的分支&lt;br&gt;&lt;br&gt;计划：dataDir/plans/*.json（摘要 + hash + 状态）&lt;br&gt;凭据：secrets.json（0600，页面不回显）&lt;br&gt;审计：dataDir/audit 下追加&lt;br&gt;环境：config.json 的 environments（url / cloud / 租户 / clientId / 到期日）" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f5f5f5;strokeColor=#999999;fontSize=10;fontColor=#444444;" vertex="1" parent="1">
+          <mxGeometry x="700" y="440" width="420" height="330" as="geometry" />
+        </mxCell>
+        <mxCell id="deny" value="&lt;b&gt;拒绝语义（工具统一返回）&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#f5f5f5;strokeColor=#666666;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1150" y="440" width="390" height="390" as="geometry" />
+        </mxCell>
+        <mxCell id="dn0" value="&lt;b&gt;permission-denied&lt;/b&gt;&lt;br&gt;环境未注册 / 凭据不可用" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;fontColor=#7a2a26;" vertex="1" parent="1">
+          <mxGeometry x="1162" y="480" width="366" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="dn1" value="&lt;b&gt;not-allowed&lt;/b&gt;&lt;br&gt;该环境未开这个操作类" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;fontColor=#7a2a26;" vertex="1" parent="1">
+          <mxGeometry x="1162" y="532" width="366" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="dn2" value="&lt;b&gt;confirmation-required&lt;/b&gt;&lt;br&gt;写操作缺计划或未确认" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;fontColor=#7a2a26;" vertex="1" parent="1">
+          <mxGeometry x="1162" y="584" width="366" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="dn3" value="&lt;b&gt;plan-expired / plan-invalid&lt;/b&gt;&lt;br&gt;计划过期、被篡改或已用过" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;fontColor=#7a2a26;" vertex="1" parent="1">
+          <mxGeometry x="1162" y="636" width="366" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="dn4" value="&lt;b&gt;message-unclassified&lt;/b&gt;&lt;br&gt;dv_invoke 的消息未登记" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;fontColor=#7a2a26;" vertex="1" parent="1">
+          <mxGeometry x="1162" y="688" width="366" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="dn5" value="&lt;b&gt;guard&lt;/b&gt;&lt;br&gt;检测到绕过网关的直连尝试" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;fontColor=#7a2a26;" vertex="1" parent="1">
+          <mxGeometry x="1162" y="740" width="366" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="denyn" value="每个拒绝都带 hint：缺什么、去哪开、开完怎么重试。" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9;" vertex="1" parent="1">
+          <mxGeometry x="1162" y="794" width="366" height="30" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="写操作时序" name="写操作时序">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="860" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="t4" value="一次写操作的时序" style="text;html=1;fontSize=26;fontStyle=1;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="60" y="24" width="900" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="t4s" value="写工具不直接执行：先出计划，人确认，执行前再校验一次" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="60" y="68" width="1200" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="a1" value="&lt;b&gt;① 模型调用写工具&lt;/b&gt;&lt;br&gt;dv_write / dv_delete&lt;br&gt;dv_metadata_write / dv_form …&lt;br&gt;参数走 schema 校验" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="60" y="140" width="250" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="a2" value="&lt;b&gt;② 网关校验&lt;/b&gt;&lt;br&gt;环境门 + 能力门：&lt;br&gt;写类必须已开启" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;fontColor=#2d4a20;" vertex="1" parent="1">
+          <mxGeometry x="350" y="140" width="250" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="a3" value="&lt;b&gt;③ 构造计划&lt;/b&gt;&lt;br&gt;摘要 / 影响面 / 总量 / 样例 / 旧值→新值&lt;br&gt;写入 plans 目录" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="640" y="140" width="250" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="a4" value="&lt;b&gt;④ 返回计划&lt;/b&gt;&lt;br&gt;confirmation-required&lt;br&gt;+ planId + 人可读摘要" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;fontColor=#6b5200;" vertex="1" parent="1">
+          <mxGeometry x="930" y="140" width="250" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="a5" value="&lt;b&gt;⑤ 人读确认卡&lt;/b&gt;&lt;br&gt;在配置页或对话里确认&lt;br&gt;看清“会改什么”再点" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=10;fontColor=#7a4a00;" vertex="1" parent="1">
+          <mxGeometry x="1220" y="140" width="250" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="a0x" value="" style="endArrow=block;html=1;strokeColor=#333333;" edge="1" parent="1" source="a1" target="a2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a1x" value="" style="endArrow=block;html=1;strokeColor=#333333;" edge="1" parent="1" source="a2" target="a3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a2x" value="" style="endArrow=block;html=1;strokeColor=#333333;" edge="1" parent="1" source="a3" target="a4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a3x" value="" style="endArrow=block;html=1;strokeColor=#333333;" edge="1" parent="1" source="a4" target="a5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="b1" value="&lt;b&gt;⑥ 确认（planId）&lt;/b&gt;&lt;br&gt;确认动作本身也记审计" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=10;fontColor=#7a4a00;" vertex="1" parent="1">
+          <mxGeometry x="60" y="380" width="300" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="b2" value="&lt;b&gt;⑦ 执行前复核&lt;/b&gt;&lt;br&gt;hash 一致 · 未过期 · 单次使用&lt;br&gt;能力是否仍开启" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;fontColor=#2d4a20;" vertex="1" parent="1">
+          <mxGeometry x="400" y="380" width="300" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="b3" value="&lt;b&gt;⑧ 执行&lt;/b&gt;&lt;br&gt;网关发请求；批量按批提交&lt;br&gt;部分失败给“已执行 / 剩余”" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="740" y="380" width="300" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="b4" value="&lt;b&gt;⑨ 审计与结果&lt;/b&gt;&lt;br&gt;谁 / 环境 / 工具 / 结果 / 耗时&lt;br&gt;计划标记已用" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f5f5f5;strokeColor=#999999;fontSize=10;fontColor=#444444;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="380" width="300" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="b0x" value="" style="endArrow=block;html=1;strokeColor=#333333;" edge="1" parent="1" source="b1" target="b2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="b1x" value="" style="endArrow=block;html=1;strokeColor=#333333;" edge="1" parent="1" source="b2" target="b3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="b2x" value="" style="endArrow=block;html=1;strokeColor=#333333;" edge="1" parent="1" source="b3" target="b4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ab" value="" style="endArrow=block;html=1;strokeColor=#333333;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;dashed=1;" edge="1" parent="1" source="a5" target="b1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="plan" value="&lt;b&gt;计划的语义&lt;/b&gt;&lt;br&gt;1) 单次使用：确认一次执行一次，不能重放&lt;br&gt;2) 10 分钟过期：过期即失效，重新出计划&lt;br&gt;3) 执行前重读目标：发现漂移就拒绝执行&lt;br&gt;4) 不做跨表事务：失败时报告已执行项与剩余项" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;fontColor=#7a2a26;" vertex="1" parent="1">
+          <mxGeometry x="60" y="560" width="700" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="fail" value="&lt;b&gt;失败怎么收场&lt;/b&gt;&lt;br&gt;部分成功 → 返回计数 + 逐条结果&lt;br&gt;全失败 → 不重试，报第一个错误&lt;br&gt;审计里保留计划与结果，便于复盘" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f5f5f5;strokeColor=#999999;fontSize=10;fontColor=#444444;" vertex="1" parent="1">
+          <mxGeometry x="800" y="560" width="700" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="notperf" value="说明：这不是数据库事务，也不是幂等重试框架；它只保证“人确认过、确认的就是执行的”。" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=9;" vertex="1" parent="1">
+          <mxGeometry x="60" y="750" width="1200" height="30" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="技能体系" name="技能体系">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="700" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="t5" value="技能体系（Markdown 说明书）" style="text;html=1;fontSize=26;fontStyle=1;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="60" y="24" width="900" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="t5s" value="技能只写流程与判断，不给权限、不带脚本；所有动作仍落到 34 个原语" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="60" y="68" width="1200" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="k1" value="&lt;b&gt;内置 builtin&lt;/b&gt;（随插件发布）&lt;br&gt;d365-agent-changes · metadata-compare · migration&lt;br&gt;只读、随版本更新" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;fontColor=#1a3a5c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="120" width="460" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="k2" value="&lt;b&gt;社区 community&lt;/b&gt;（other_skills/*.md）&lt;br&gt;fork → 只改 other_skills/** → PR → 合并即审批&lt;br&gt;仅随版本发布" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;fontColor=#2d4a20;" vertex="1" parent="1">
+          <mxGeometry x="540" y="120" width="460" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="k3" value="&lt;b&gt;本地 local&lt;/b&gt;（数据目录/skills/*.md）&lt;br&gt;配置页导入、更新、删除；记录来源与 hash&lt;br&gt;不上传、不进仓库" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;fontColor=#6b5200;" vertex="1" parent="1">
+          <mxGeometry x="1020" y="120" width="460" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="prio" value="&lt;b&gt;同名优先级：本地 &amp;gt; 社区 &amp;gt; 内置&lt;/b&gt;　·　启停按名字记录，冲突时提示来源　·　技能名唯一，加载时校验 frontmatter" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#666666;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="60" y="246" width="1420" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="p1" value="&lt;b&gt;启动扫描&lt;/b&gt;&lt;br&gt;三个来源目录" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="60" y="300" width="280" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p2" value="&lt;b&gt;解析 frontmatter&lt;/b&gt;&lt;br&gt;name / description" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="370" y="300" width="280" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p3" value="&lt;b&gt;目录 dv_skill_catalog&lt;/b&gt;&lt;br&gt;模型看到技能清单" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="680" y="300" width="280" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p4" value="&lt;b&gt;按需读取 dv_skill_read&lt;/b&gt;&lt;br&gt;只读需要的正文" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="990" y="300" width="280" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p5" value="&lt;b&gt;注入上下文&lt;/b&gt;&lt;br&gt;只注入说明书" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1300" y="300" width="280" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p0x" value="" style="endArrow=block;html=1;strokeColor=#333333;" edge="1" parent="1" source="p1" target="p2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p1x" value="" style="endArrow=block;html=1;strokeColor=#333333;" edge="1" parent="1" source="p2" target="p3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p2x" value="" style="endArrow=block;html=1;strokeColor=#333333;" edge="1" parent="1" source="p3" target="p4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p3x" value="" style="endArrow=block;html=1;strokeColor=#333333;" edge="1" parent="1" source="p4" target="p5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="pub" value="&lt;b&gt;社区技能怎么进来&lt;/b&gt;&lt;br&gt;1) fork 仓库，只动 other_skills/**（路径保护）&lt;br&gt;2) 新技能目录：&amp;lt;name&amp;gt;/SKILL.md&lt;br&gt;3) 本地跑 lint：命名、描述、无密钥、无直连、无内部链接&lt;br&gt;4) 提 PR，维护者审阅合并 = 审批&lt;br&gt;5) 合并后随下个版本发布" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f5f5f5;strokeColor=#999999;fontSize=10;fontColor=#444444;" vertex="1" parent="1">
+          <mxGeometry x="60" y="400" width="700" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="priv" value="&lt;b&gt;私密技能（团队/项目）&lt;/b&gt;&lt;br&gt;放项目 &lt;b&gt;.d365/skills/*.md&lt;/b&gt; 随项目仓库走&lt;br&gt;或用配置页导入到数据目录（记录来源 + hash）&lt;br&gt;不经过本仓库、不公开&lt;br&gt;升级：编辑 md → 重启 DSH 生效" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;fontColor=#6b5200;" vertex="1" parent="1">
+          <mxGeometry x="800" y="400" width="700" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="edge5" value="&lt;b&gt;技能边界（代码强制）&lt;/b&gt;&lt;br&gt;· 技能不新增权限，能做什么由原语与操作类决定&lt;br&gt;· 技能不能绕过网关，所有调用照样过三道门&lt;br&gt;· 内置安全规则是系统提示词固定段，不是技能、不可停用&lt;br&gt;· 技能是说明书：模型读了再调工具，不是脚本执行器" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;fontColor=#7a2a26;" vertex="1" parent="1">
+          <mxGeometry x="60" y="560" width="1440" height="110" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>
