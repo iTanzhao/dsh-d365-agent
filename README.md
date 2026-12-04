@@ -40,6 +40,7 @@ plugin_manager install_bundle target=<repo-root>
 | `dv_solution` | solution.write | 解决方案 / 发布 / 导出导入 |
 | `dv_security` | security.write | 角色 / 成员 / 权限 |
 | `dv_invoke` | 按消息映射 | 单条消息逃生口，未登记一律拒绝 |
+| `dv_job` | ops.read / ops.write | 系统作业：列表 / 详情 / 取消 |
 
 写操作统一「计划 → 确认 → 执行」；元数据与批次计划 10 分钟过期、与环境和内容 hash 绑定。
 

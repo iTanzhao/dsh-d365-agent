@@ -253,7 +253,7 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_solution` | 方案增改查、组件增删、发布、导入导出 | `solution.write` | 是 | 是 |
 | `dv_security` | 角色、团队、成员、权限组合、字段安全 | `security.write` | 是 | 是 |
 | `dv_invoke` | 任意 action/function | 按消息映射 | 否 | 写类映射则要 |
-| `dv_job` | 异步作业列表、详情、取消 | `ops.read` / `ops.write` | 是 | 取消要 |
+| `dv_job` | 异步作业列表、详情、取消（P1 首项，已实现） | `ops.read` / `ops.write` | 是 | 取消要 |
 | `dv_diag` | 跟踪日志、插件耗时、健康度 | `ops.read` | 是 | 否 |
 | `dv_import` | 数据导入/导出（CSV/Excel，走平台作业） | `data.write` / `data.read` | 是 | 是 |
 
@@ -494,7 +494,7 @@ dsh-d365-agent/
 
 **P1（可扩展）**
 
-- `dv_job`、`dv_diag`、`dv_import`。
+- `dv_job`（✅ 已实现，待重启实测）、`dv_diag`、`dv_import`。
 - 新增原语：`dv_search`、`dv_org`、`dv_workflow`、`dv_pluginreg`、`dv_snapshot`/`dv_diff`、`dv_assess`（见 5.5）。
 - 窗体编辑（formxml 结构化补丁）。
 - Skill 管理页、轨迹蒸馏创作、plan 试跑、来源展示。

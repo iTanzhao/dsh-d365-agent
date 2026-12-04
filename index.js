@@ -15,6 +15,7 @@
  *   dv_solution         solutions, components, publish, export, import
  *   dv_security         roles, members, direct privilege grants
  *   dv_invoke           one platform message; classified messages only
+ *   dv_job              system jobs (asyncoperations): list, inspect, cancel
  *
  * Every Dataverse request goes through `lib/gateway.js`, which checks the
  * environment's operation-class matrix before it acquires a token. Writes run
@@ -43,6 +44,7 @@ import { register as registerMetadataWrite } from './tools/metadata-write.js'
 import { register as registerSolution } from './tools/solution.js'
 import { register as registerSecurity } from './tools/security.js'
 import { register as registerInvoke } from './tools/invoke.js'
+import { register as registerJob } from './tools/job.js'
 
 export const name = 'dsh-d365-agent'
 
@@ -102,6 +104,7 @@ export function apply(ctx, config = {}) {
     registerSolution(ctx, runtime),
     registerSecurity(ctx, runtime),
     registerInvoke(ctx, runtime),
+    registerJob(ctx, runtime),
   ]
 
   if (typeof ctx.effect === 'function') {
