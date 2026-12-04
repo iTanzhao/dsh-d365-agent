@@ -121,9 +121,10 @@ export function register(ctx, runtime) {
         })
         const payload = response?.data ?? {}
         const raw = payload.AccessRights
-        const rights = Array.isArray(raw)
+        const rights = (Array.isArray(raw)
           ? raw.map(String)
-          : (typeof raw === 'string' ? raw.split(/[,\s]+/).filter(Boolean) : [])
+          : (typeof raw === 'string' ? raw.split(/[,\s]+/) : []))
+          .filter((right) => right && right !== 'None')
         if (raw !== undefined && !Array.isArray(raw)) {
           return textOut(`RetrievePrincipalAccess 返回了非数组结构：${JSON.stringify(payload)}`)
         }
@@ -163,7 +164,7 @@ export function register(ctx, runtime) {
       if (!confirmed) return textOut('已取消。')
 
       const body = args.action === 'revoke'
-        ? { Target: targetRef, RevokePrincipal: principal }
+        ? { Target: targetRef, Revokee: principal }
         : { Target: targetRef, PrincipalAccess: { Principal: principal, AccessMask: mask } }
       await runtime.gateway.request(key, env, {
         method: 'POST',
