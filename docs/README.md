@@ -15,7 +15,6 @@ How to read it:
 - `architecture.md` explains the gate model, the 34 primitives, the skill system and the settings page. Start here.
 - `adding-skills.md` is the user-facing guide: file format, the three skill locations (built-in / community / local), the quality checklist, and how to contribute to `other_skills/`.
 - `acceptance.md` records what was actually run against a live environment, what broke, and what is covered by tests.
-- The diagram has five pages: runtime path, primitive table, admission and confirmation, write timeline, skill system.
 
 Conventions:
 
