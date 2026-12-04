@@ -55,6 +55,9 @@ plugin_manager install_bundle target=<repo-root>
 | `dv_diff` | metadata.read（两端） | 两环境元数据对照：表 / 列（类型、必填、长度）/ 选项集值 / 视图列，只回差异 |
 | `dv_assess` | metadata.read（导出另需 solution.write） | 解决方案导入预演：读包 → 目标元数据对照 → 会建/会覆盖/会缺依赖，不导入任何东西 |
 | `dv_fieldsecurity` | data.read / data.write / data.delete | 字段安全配置文件与列级权限：list / check / grant / revoke / assign（列须先启用字段安全） |
+| `dv_chart` | data.read | 系统/个人图表：列表，查看数据与呈现 XML（只读） |
+| `dv_dashboard` | data.read | 仪表板（systemform type 0）：列表、布局 XML 与引用的列表/图表（只读） |
+| `dv_sitemap` | data.read | 站点地图（区域/分组/子区域）与模型驱动应用：列表/查看/应用清单（只读） |
 
 写操作统一「计划 → 确认 → 执行」；元数据与批次计划 10 分钟过期、与环境和内容 hash 绑定。
 

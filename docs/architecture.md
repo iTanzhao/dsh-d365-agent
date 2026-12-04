@@ -264,6 +264,9 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_diff` | 两环境元数据对照：表 / 列（类型、必填、长度）/ 选项集值 / 视图列；两端在进程内读完只回差异（已实现） | `metadata.read`（两端） | 是 | 否 |
 | `dv_assess` | 解决方案导入预演：导出/读包 → 解析 RootComponents → 与目标元数据对照 → 新建/覆盖/缺依赖（已实现，只读） | `metadata.read`（导出另需 `solution.write`） | 是 | 否 |
 | `dv_fieldsecurity` | 字段安全配置文件与列级权限：list / check / grant / revoke / assign（已实现；列须先启用字段安全） | `data.read` / `data.write` / `data.delete` | 部分 | 否 |
+| `dv_chart` | 系统/个人图表：列表、show 数据/呈现 XML（已实现，只读） | `data.read` | 是 | 否 |
+| `dv_dashboard` | 仪表板（systemform type 0）：列表、show 布局 XML 与部件引用（已实现，只读） | `data.read` | 是 | 否 |
+| `dv_sitemap` | 站点地图与模型驱动应用：list/show/apps（已实现，只读） | `data.read` | 是 | 否 |
 
 ### 5.2 批量语义
 

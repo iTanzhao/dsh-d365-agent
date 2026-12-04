@@ -1,7 +1,7 @@
 /**
  * `dsh-d365-agent` — Dataverse tooling for DSH.
  *
- * Twenty-eight tools, one gated data path:
+ * Thirty-one tools, one gated data path:
  *   dv_env              register environments, test them, read the permission matrix (edits are page-only)
  *   dv_query            count / group / sample / query / fetchxml over business records
  *   dv_write            create / update / upsert / associate, plus plan-batch + execute
@@ -30,6 +30,9 @@
  *   dv_diff             compare metadata between two environments (tables, columns, option sets, views)
  *   dv_assess           dry-run a solution import against a target environment
  *   dv_fieldsecurity    field security profiles and column-level read/create/update permissions
+ *   dv_chart            system/personal charts: list, show the data + presentation XML
+ *   dv_dashboard        model-driven app dashboards (systemform type 0): list, show layout XML
+ *   dv_sitemap          site map (areas/groups/subareas) and model-driven apps: list/show
  *
  * Every Dataverse request goes through `lib/gateway.js`, which checks the
  * environment's operation-class matrix before it acquires a token. Writes run
@@ -73,6 +76,9 @@ import { register as registerForm } from './tools/form.js'
 import { register as registerDiff } from './tools/diff.js'
 import { register as registerAssess } from './tools/assess.js'
 import { register as registerFieldsecurity } from './tools/fieldsecurity.js'
+import { register as registerChart } from './tools/chart.js'
+import { register as registerDashboard } from './tools/dashboard.js'
+import { register as registerSitemap } from './tools/sitemap.js'
 
 export const name = 'dsh-d365-agent'
 
@@ -147,6 +153,9 @@ export function apply(ctx, config = {}) {
     registerDiff(ctx, runtime),
     registerAssess(ctx, runtime),
 registerFieldsecurity(ctx, runtime),
+registerChart(ctx, runtime),
+registerDashboard(ctx, runtime),
+registerSitemap(ctx, runtime),
   ]
 
   if (typeof ctx.effect === 'function') {
