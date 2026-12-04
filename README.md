@@ -134,4 +134,4 @@ The project has no external dependencies and no build step; `client.js` is plain
 
 ## License
 
-License is not decided yet — treat this as source-available for now and contact the maintainer before redistribution.
+[MIT](LICENSE) — use it, fork it, ship it; keep the copyright notice.
