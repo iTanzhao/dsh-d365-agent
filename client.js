@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useState, useEffect, useCallback } = React
+    const { useState, useEffect, useCallback, useRef } = React
 
     const BASE = '/api/d365-agent'
     const WRITE = { 'content-type': 'application/json', 'x-d365-agent-write': '1' }
@@ -58,9 +58,12 @@ window.__ModuleLoader__.load({
         'skill.disable': 'Disable',
         'skill.remove': 'Remove',
         'skill.add': 'Add local skill',
+        'skill.pick': 'Choose .md file…',
         'skill.path': 'Absolute path to a .md file',
         'skill.empty': 'No skills found.',
         'skill.restart': 'Skill changes are saved now; restart DSH so new sessions see them.',
+        'skill.loadFailed': 'Could not load skills：{message}。If the Host has not been restarted since the last update, restart DSH and refresh this page.',
+        'skill.adding': 'Adding…',
         'skill.source.bundled': 'built-in',
         'skill.source.local': 'local',
         'loading': 'Loading…',
@@ -171,9 +174,12 @@ window.__ModuleLoader__.load({
         'skill.disable': '停用',
         'skill.remove': '移除',
         'skill.add': '添加本地技能',
+        'skill.pick': '选择 .md 文件…',
         'skill.path': '本机 .md 文件的绝对路径',
         'skill.empty': '还没有技能。',
         'skill.restart': '技能设置已保存；重启 DSH 后新会话生效。',
+        'skill.loadFailed': '加载技能失败：{message}。如果上次改动后还没重启 DSH，请先重启再刷新本页。',
+        'skill.adding': '添加中…',
         'skill.source.bundled': '内置',
         'skill.source.local': '本地',
         'loading': '加载中…',
@@ -711,43 +717,53 @@ window.__ModuleLoader__.load({
 
     /** ---- Skills ---------------------------------------------------------- */
 
-    function SkillPane({ onError }) {
+    function SkillPane() {
       useLocaleRevision()
       const [skills, setSkills] = useState(null)
-      const [path, setPath] = useState('')
+      const [note, setNote] = useState(null)
       const [busy, setBusy] = useState('')
+      const fileRef = useRef(null)
 
-      useEffect(() => {
-        let alive = true
-        api('GET', '/skills')
-          .then((data) => { if (alive) setSkills(data.skills) })
-          .catch((error) => { if (alive) onError(error.message) })
-        return () => { alive = false }
-      }, [onError])
+      const load = useCallback(async () => {
+        try {
+          const data = await api('GET', '/skills')
+          setSkills(data.skills)
+          setNote(null)
+        } catch (error) {
+          // A 400 here usually means the Host has not been restarted with the
+          // skills route yet; say that instead of a bare HTTP code.
+          setSkills([])
+          setNote(t('skill.loadFailed', { message: error.message }))
+        }
+      }, [])
+
+      useEffect(() => { load() }, [load])
 
       const toggle = async (skill) => {
         setBusy(skill.id)
-        onError(null)
+        setNote(null)
         try {
           const data = await api('POST', '/skills', { action: 'toggle', id: skill.id, enabled: !skill.enabled })
           setSkills(data.skills)
         } catch (error) {
-          onError(error.message)
+          setNote(error.message)
         } finally {
           setBusy('')
         }
       }
 
-      const add = async () => {
-        if (!path.trim()) return
-        setBusy('add')
-        onError(null)
+      const onPick = async (event) => {
+        const file = event.target.files?.[0]
+        event.target.value = ''
+        if (!file) return
+        setBusy('upload')
+        setNote(null)
         try {
-          const data = await api('POST', '/skills', { action: 'add', path: path.trim() })
+          const content = await file.text()
+          const data = await api('POST', '/skills', { action: 'upload', name: file.name, content })
           setSkills(data.skills)
-          setPath('')
         } catch (error) {
-          onError(error.message)
+          setNote(error.message)
         } finally {
           setBusy('')
         }
@@ -755,12 +771,12 @@ window.__ModuleLoader__.load({
 
       const remove = async (skill) => {
         setBusy(skill.id)
-        onError(null)
+        setNote(null)
         try {
           const data = await api('POST', '/skills', { action: 'remove', path: skill.path })
           setSkills(data.skills)
         } catch (error) {
-          onError(error.message)
+          setNote(error.message)
         } finally {
           setBusy('')
         }
@@ -769,6 +785,7 @@ window.__ModuleLoader__.load({
       if (!skills) return h('div', { style: S.hint }, t('loading'))
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
         h('p', { style: S.desc }, t('skill.desc')),
+        note ? h('p', { style: { ...S.hint, color: T.danger } }, note) : null,
         skills.length === 0
           ? h('div', { style: S.hint }, t('skill.empty'))
           : h(Table, { head: [t('skill.head.name'), t('skill.head.source'), t('skill.head.description'), t('skill.head.state'), t('skill.head.actions')] },
@@ -788,12 +805,17 @@ window.__ModuleLoader__.load({
                   : null)))),
         h('div', { style: S.row },
           h('input', {
-            style: { ...S.input, width: '520px' },
-            placeholder: t('skill.path'),
-            value: path,
-            onChange: (event) => setPath(event.target.value),
+            ref: fileRef,
+            type: 'file',
+            accept: '.md,text/markdown',
+            style: { display: 'none' },
+            onChange: onPick,
           }),
-          h('button', { style: S.btn('primary'), onClick: add, disabled: busy === 'add' || !path.trim() }, t('skill.add'))),
+          h('button', {
+            style: S.btn('primary'),
+            onClick: () => fileRef.current?.click(),
+            disabled: busy === 'upload',
+          }, busy === 'upload' ? t('skill.adding') : t('skill.pick'))),
         h('p', { style: S.hint }, t('skill.restart')))
     }
 
@@ -915,7 +937,7 @@ window.__ModuleLoader__.load({
               : tab === 'plans'
                 ? h(PlansPane, { onError: setError })
                 : tab === 'skills'
-                  ? h(SkillPane, { onError: setError })
+                  ? h(SkillPane)
                   : h(AuditPane, { onError: setError }))
     }
 
