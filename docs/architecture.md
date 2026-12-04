@@ -293,7 +293,7 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_pluginreg` | 插件类型 / 步骤 / 映像 | 改 filtering attributes、加 image | `plugin.write` | P1 | 需新增操作类 |
 | `dv_snapshot` / `dv_diff` | 元数据快照与环境差异 | dev 和 sit 差了什么 | `metadata.read` | P1 | 只读，价值高、风险低 |
 | `dv_assess` | 导入影响：层覆盖、组件缺失、选项值丢失 | 这个方案导到 UAT 会不会炸 | `metadata.read` | P1 | 只读，导入前必查 |
-| `dv_duplicate` | 重复检测规则、RetrieveDuplicates、Merge 编排 | 把重复客户合了 | `data.read` / `data.write` | P2 | 单次 Merge 走 `dv_invoke` 亦可 |
+| `dv_duplicate` | 重复检测规则、RetrieveDuplicates、Merge 编排 | 把重复客户合了 | `data.read` / `data.write` | P2（✅ 已实现 rules/check/merge） | 单次 Merge 走 `dv_invoke` 亦可 |
 
 **既有原语的补充项**：
 
@@ -502,11 +502,11 @@ dsh-d365-agent/
 
 **P2（增强）**
 
-- `dv_duplicate`（重复检测、Merge 编排）。
-- delegated/OBO 身份。
-- 社区 CI（路径保护 + 自动清单 + 发布检查）。
-- 审计报告与保留期策略。
-- 插件 DLL / 流程编辑（如确有需求）。
+- `dv_duplicate`（✅ 已实现：rules / check / merge，见 5.5）。
+- delegated/OBO 身份（暂缓：v1 只做应用用户，见 4.7）。
+- 社区 CI（路径保护 + 自动清单 + 发布检查）（暂缓：等 other_skills 目录与外部贡献出现再建）。
+- 审计报告与保留期策略（暂缓：审计流水已在写，报表等真实使用量）。
+- 插件 DLL / 流程编辑（不做：超出 Web API 原语边界，避免变成 IDE）。
 
 ---
 

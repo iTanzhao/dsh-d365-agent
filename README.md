@@ -42,6 +42,7 @@ plugin_manager install_bundle target=<repo-root>
 | `dv_solution` | solution.write | 解决方案 / 发布 / 导出导入 |
 | `dv_security` | security.write | 角色 / 成员 / 权限 |
 | `dv_invoke` | 按消息映射 | 单条消息逃生口，未登记一律拒绝 |
+| `dv_duplicate` | data.read / data.write | 重复规则 / 查重（RetrieveDuplicates）/ 合并 |
 | `dv_job` | ops.read / ops.write | 系统作业：列表 / 详情 / 取消 |
 | `dv_diag` | ops.read | 插件跟踪日志、失败作业摘要 |
 | `dv_import` | data.write / data.read | CSV 导入（平台引擎：解析→转换→导入）与导出 |

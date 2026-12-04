@@ -1,7 +1,7 @@
 /**
  * `dsh-d365-agent` — Dataverse tooling for DSH.
  *
- * Eighteen tools, one gated data path:
+ * Nineteen tools, one gated data path:
  *   dv_env              register environments, test them, read the permission matrix (edits are page-only)
  *   dv_query            count / group / sample / query / fetchxml over business records
  *   dv_write            create / update / upsert / associate, plus plan-batch + execute
@@ -17,6 +17,7 @@
  *   dv_solution         solutions, components, publish, export, import
  *   dv_security         roles, members, direct privilege grants
  *   dv_invoke           one platform message; classified messages only
+ *   dv_duplicate        duplicate rules, duplicate lookup (RetrieveDuplicates), merge
  *   dv_job              system jobs (asyncoperations): list, inspect, cancel
  *   dv_diag             plug-in trace logs and failed-job summary
  *   dv_import           CSV import via the platform engine (plan → parse → transform → import), CSV export
@@ -50,6 +51,7 @@ import { register as registerMetadataWrite } from './tools/metadata-write.js'
 import { register as registerSolution } from './tools/solution.js'
 import { register as registerSecurity } from './tools/security.js'
 import { register as registerInvoke } from './tools/invoke.js'
+import { register as registerDuplicate } from './tools/duplicate.js'
 import { register as registerJob } from './tools/job.js'
 import { register as registerDiag } from './tools/diag.js'
 import { register as registerImport } from './tools/import.js'
@@ -114,6 +116,7 @@ export function apply(ctx, config = {}) {
     registerSolution(ctx, runtime),
     registerSecurity(ctx, runtime),
     registerInvoke(ctx, runtime),
+    registerDuplicate(ctx, runtime),
     registerJob(ctx, runtime),
     registerDiag(ctx, runtime),
     registerImport(ctx, runtime),
