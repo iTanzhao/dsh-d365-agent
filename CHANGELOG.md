@@ -2,6 +2,19 @@
 
 # Changelog
 
+## 0.4.4 (alpha) — 2026-12-04
+
+### Throughput: fewer round trips, less output
+
+- **Plan writes and deletes go out as `$batch`.** `dv_write action=execute` and both `dv_delete` paths send their rows as independent requests inside one multipart batch (chunks of 50, `429` backoff, no change set), instead of one HTTP round trip per row. Per-row results are unchanged; `onError: "abort"` now means "stop after the failing chunk", which the card states.
+- **Results default to a summary.** Batch and id-delete outputs are a count line plus up to 10 failing rows and a pointer to the plan; `detail: "full"` prints every row. A 1,000-row write no longer dumps a 1,000-row table into the conversation.
+- **Token grants are single-flight.** Concurrent cold-cache calls for one environment share one `client_credentials` request instead of racing N grants.
+- **Metadata lookups are cached with a TTL.** Entity set, primary key and entity info are cached for 5 minutes (bounded at 500 entries) and invalidated by metadata writes and environment removal; `dv_query`'s column verification and `sample` reuse the same entries.
+
+### Quality
+
+- 35 tests pass, including multipart batch parsing, per-part status mapping and the single-flight token grant.
+
 ## 0.4.3 (alpha) — 2026-12-04
 
 ### Write semantics, paging and capability honesty

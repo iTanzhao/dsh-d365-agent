@@ -17,19 +17,15 @@
  * pretending deletion is scoped to the listed rows.
  */
 import { DvError } from '../lib/errors.js'
-import { assertEntityName, assertRecordKey, table } from '../lib/format.js'
+import { assertRecordKey, table } from '../lib/format.js'
 import { assertPlanUsable, claimPlan, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
+import { resolveEntityInfo } from '../lib/entity-set.js'
 import { assertCapability } from '../lib/policy.js'
 import { textOut } from '../lib/tool-runtime.js'
 
 const MAX_IDS = 1000
 const MAX_FILTER = 5000
 const SAMPLE = 10
-
-function setOf(entity) {
-  const name = assertEntityName(entity)
-  return /s$/i.test(name) ? name : `${name}s`
-}
 
 function chunk(list, size) {
   const out = []
@@ -55,32 +51,7 @@ function filterOf(value) {
  * "property not found" in a row.
  */
 async function entityInfo(runtime, key, env, entity, signal) {
-  const candidates = [assertEntityName(entity)]
-  if (/s$/i.test(candidates[0])) candidates.push(candidates[0].slice(0, -1))
-  for (const logical of candidates) {
-    try {
-      const response = await runtime.gateway.request(key, env, {
-        path: `EntityDefinitions(LogicalName='${logical}')`,
-        query: { $select: 'LogicalName,EntitySetName,PrimaryIdAttribute' },
-        capability: 'metadata.read',
-        signal,
-        tool: 'dv_delete',
-      })
-      const data = response?.data ?? {}
-      return {
-        logical,
-        set: data.EntitySetName ?? setOf(logical),
-        idName: data.PrimaryIdAttribute ?? `${logical}id`,
-      }
-    } catch (error) {
-      if (/^Dataverse 返回 404/.test(String(error?.message ?? ''))) continue
-      throw error
-    }
-  }
-  throw new DvError(`找不到表 ${entity} 的元数据。`, {
-    code: 'entity-not-found',
-    hint: '用逻辑名（account）或集合名（accounts），或先跑 dv_metadata_read entities 确认。',
-  })
+  return resolveEntityInfo(runtime, key, env, entity, { signal, tool: 'dv_delete' })
 }
 
 async function matching(runtime, key, env, set, idName, filter, top, signal) {
@@ -127,6 +98,11 @@ export function register(ctx, runtime) {
         filter: { type: 'string', description: 'OData $filter expression (action=plan-filter), without the $filter= prefix.' },
         max: { type: 'integer', description: `Safety cap for plan-filter (default 5000, max 5000).` },
         planId: { type: 'string', description: 'Plan id returned by action=plan-filter (action=execute).' },
+        detail: {
+          type: 'string',
+          enum: ['summary', 'full'],
+          description: 'summary (default) prints counts plus up to 10 non-ok rows; full prints every row.',
+        },
         environment: { type: 'string', description: 'Environment key; the default is used when omitted.' },
       },
     },
@@ -166,28 +142,40 @@ export function register(ctx, runtime) {
       })
       if (!confirmed) return textOut('已取消，未删除任何记录。')
 
-      const outcomes = []
-      for (const [index, id] of ids.entries()) {
-        try {
-          await runtime.gateway.request(key, env, {
-            method: 'DELETE',
-            path: `${set}(${id})`,
-            capability: 'data.delete',
-            signal: exec?.signal,
-            tool: 'dv_delete',
-          })
-          outcomes.push({ index, id, status: 'deleted' })
-        } catch (error) {
-          outcomes.push({ index, id, status: 'failed', error: error?.message ?? String(error) })
-        }
-      }
+      const operations = ids.map((id) => ({ method: 'DELETE', path: `${set}(${id})`, capability: 'data.delete', id }))
+      const results = await runtime.gateway.batch(key, env, operations, {
+        capability: 'data.delete',
+        signal: exec?.signal,
+        tool: 'dv_delete',
+        chunkSize: runtime.inline.batchChunkSize ?? 50,
+      })
+      const outcomes = ids.map((id, index) => {
+        const result = results[index]
+        if (!result) return { index, id, status: 'skipped' }
+        if (result.ok) return { index, id, status: 'deleted' }
+        const message = result.data?.error?.message ?? (result.text ? String(result.text).slice(0, 200) : `HTTP ${result.status}`)
+        return { index, id, status: 'failed', error: message }
+      })
       const deleted = outcomes.filter((item) => item.status === 'deleted').length
-      return textOut(`删除完成：成功 ${deleted}，失败 ${outcomes.length - deleted}。\n${table(outcomes, [
-        { key: 'index', label: '#' },
-        { key: 'id', label: 'id' },
-        { key: 'status', label: '结果' },
-        { key: 'error', label: '错误' },
-      ])}`)
+      const failed = outcomes.filter((item) => item.status === 'failed').length
+      const heading = `删除完成：成功 ${deleted}，失败 ${failed}。`
+      if ((args.detail ?? 'summary') === 'full') {
+        return textOut(`${heading}\n${table(outcomes, [
+          { key: 'index', label: '#' },
+          { key: 'id', label: 'id' },
+          { key: 'status', label: '结果' },
+          { key: 'error', label: '错误' },
+        ])}`)
+      }
+      const shown = outcomes.filter((item) => item.status !== 'deleted').slice(0, 10)
+      const body = shown.length
+        ? `\n失败样例（最多 10 条）:\n${table(shown, [
+            { key: 'id', label: 'id' },
+            { key: 'status', label: '结果' },
+            { key: 'error', label: '错误' },
+          ])}`
+        : ''
+      return textOut(`${heading}${body}`)
     },
   })
 }
@@ -281,19 +269,26 @@ async function executePlan({ runtime, key, env, args, exec }) {
     }
     const ids = await matching(runtime, key, env, info.set, payload.idName ?? info.idName, filter, recount, exec?.signal)
     for (const batch of chunk(ids, MAX_IDS)) {
-      for (const [index, id] of batch.entries()) {
-        try {
-          await runtime.gateway.request(key, env, {
-            method: 'DELETE',
-            path: `${info.set}(${id})`,
-            capability: 'data.delete',
-            signal: exec?.signal,
-            tool: 'dv_delete',
-            planId: claimed.id,
-          })
-          outcomes.push({ index, id, status: 'deleted' })
-        } catch (error) {
-          outcomes.push({ index, id, status: 'failed', error: error?.message ?? String(error) })
+      const operations = batch.map((id) => ({ method: 'DELETE', path: `${info.set}(${id})`, capability: 'data.delete', id }))
+      const results = await runtime.gateway.batch(key, env, operations, {
+        capability: 'data.delete',
+        signal: exec?.signal,
+        tool: 'dv_delete',
+        planId: claimed.id,
+        chunkSize: runtime.inline.batchChunkSize ?? 50,
+      })
+      for (let index = 0; index < batch.length; index++) {
+        const id = batch[index]
+        const result = results[index]
+        if (!result) {
+          outcomes.push({ id, status: 'skipped' })
+          continue
+        }
+        if (result.ok) {
+          outcomes.push({ id, status: 'deleted' })
+        } else {
+          const message = result.data?.error?.message ?? (result.text ? String(result.text).slice(0, 200) : `HTTP ${result.status}`)
+          outcomes.push({ id, status: 'failed', error: message })
         }
       }
     }

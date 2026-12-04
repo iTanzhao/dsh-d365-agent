@@ -17,6 +17,7 @@ import { CLOUDS, invalidateToken, resolveEnvValue } from '../lib/auth.js'
 import { removeEnvironmentSecrets, saveEnvironmentSecrets } from '../lib/config.js'
 import { describeMatrix } from '../lib/policy.js'
 import { cancelPlan, listPlans } from '../lib/plans.js'
+import { clearMetaCache } from '../lib/meta-cache.js'
 import { DvError } from '../lib/errors.js'
 import { json, kv, table } from '../lib/format.js'
 import { textOut } from '../lib/tool-runtime.js'
@@ -196,6 +197,7 @@ export function register(ctx, runtime) {
         // leave its secret behind, nor a pending plan that still names it.
         const cleared = await removeEnvironmentSecrets(runtime.dataDir, key)
         invalidateToken(runtime, key)
+        clearMetaCache(key)
         let cancelled = 0
         for (const plan of await listPlans(runtime, { env: key, status: 'pending' })) {
           try {

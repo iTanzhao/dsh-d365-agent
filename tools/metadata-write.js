@@ -10,6 +10,7 @@ import { DvError } from '../lib/errors.js'
 import { assertEntityName, json, table } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
 import { cancelPlan, claimPlan, createPlan, finishPlan, listPlans, loadPlan } from '../lib/plans.js'
+import { clearMetaCache } from '../lib/meta-cache.js'
 import { textOut } from '../lib/tool-runtime.js'
 
 const ACTIONS = ['plan-add-attribute', 'plan-update-attribute', 'plan-add-options', 'plan-update-entity', 'plan-view-columns', 'plan-create-entity', 'plan-create-relationship', 'plan-delete-attribute', 'plan-delete-entity', 'list', 'show', 'execute', 'cancel', 'apply']
@@ -442,6 +443,8 @@ export function register(ctx, runtime) {
             published = true
           }
           await finishPlan(runtime, claimed, 'executed', { applied, published })
+          // The table/column shapes just changed: cached entity sets and primary keys are stale.
+          clearMetaCache(key)
           return textOut(`已应用 ${applied.length} 项变更${published ? '并已发布' : ''}：\n${applied.map((op, index) => `  ${index + 1}. ${op}`).join('\n')}\n\n提示：自定义可能不会出现在现有表单/视图上，请按需加入。`)
         } catch (error) {
           // Ops before the failure may already be applied; the plan is closed as

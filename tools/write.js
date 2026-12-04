@@ -13,7 +13,7 @@ import { assertEntityName, assertRecordKey, json, table } from '../lib/format.js
 import { assertCapability } from '../lib/policy.js'
 import { capabilityForRelationship } from '../lib/relationships.js'
 import { assertPlanUsable, claimPlan, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
-import { resolveEntitySet } from '../lib/entity-set.js'
+import { resolveEntitySet, resolvePrimaryId } from '../lib/entity-set.js'
 import { textOut } from '../lib/tool-runtime.js'
 
 const ACTIONS = ['create', 'update', 'upsert', 'associate', 'disassociate', 'plan-batch', 'execute']
@@ -95,6 +95,11 @@ export function register(ctx, runtime) {
         },
         planId: { type: 'string', description: 'For execute: id returned by plan-batch.' },
         onError: { type: 'string', enum: ['abort', 'continue'], description: 'Batch behavior on failure.' },
+        detail: {
+          type: 'string',
+          enum: ['summary', 'full'],
+          description: 'For execute: summary (default) prints counts plus up to 10 non-ok rows; full prints every row.',
+        },
         environment: { type: 'string', description: 'Environment key; the default is used when omitted.' },
       },
     },
@@ -318,41 +323,43 @@ export function register(ctx, runtime) {
         // runner cannot slip through.
         const claimed = await claimPlan(runtime, plan.id, { envKey: key, envUrl: env.url, kind: 'batch-write' })
         const outcomes = []
-        let stopped = false
         try {
-          for (const record of claimed.payload.records ?? []) {
-            if (stopped) {
+          const records = claimed.payload.records ?? []
+          const primaryId = await resolvePrimaryId(runtime, key, env, claimed.payload.set, { signal, tool: 'dv_write' })
+          const operations = records.map((record) => ({
+            method: record.id ? 'PATCH' : 'POST',
+            path: record.id ? `${claimed.payload.set}(${record.id})` : claimed.payload.set,
+            body: record.values,
+            headers: record.id ? { 'If-Match': '*' } : { Prefer: 'return=representation' },
+            capability: 'data.write',
+            record,
+          }))
+          const results = await runtime.gateway.batch(key, env, operations, {
+            capability: 'data.write',
+            signal,
+            tool: 'dv_write',
+            planId: claimed.id,
+            chunkSize: runtime.inline.batchChunkSize ?? 50,
+            onError,
+          })
+          for (let index = 0; index < records.length; index++) {
+            const record = records[index]
+            const result = results[index]
+            if (!result) {
+              // Not sent: the batch stopped after an earlier chunk failed.
               outcomes.push({ index: record.index, action: record.id ? 'update' : 'create', status: 'skipped' })
               continue
             }
-            try {
-              if (record.id) {
-                await runtime.gateway.request(key, env, {
-                  method: 'PATCH',
-                  path: `${claimed.payload.set}(${record.id})`,
-                  body: record.values,
-                  capability: 'data.write',
-                  signal,
-                  tool: 'dv_write',
-                  planId: claimed.id,
-                })
-                outcomes.push({ index: record.index, id: record.id, action: 'update', status: 'ok' })
-              } else {
-                const response = await runtime.gateway.request(key, env, {
-                  method: 'POST',
-                  path: claimed.payload.set,
-                  body: record.values,
-                  headers: { Prefer: 'return=representation' },
-                  capability: 'data.write',
-                  signal,
-                  tool: 'dv_write',
-                  planId: claimed.id,
-                })
-                outcomes.push({ index: record.index, id: response.data?.accountid, action: 'create', status: 'ok' })
-              }
-            } catch (error) {
-              outcomes.push({ index: record.index, action: record.id ? 'update' : 'create', status: 'failed', error: error?.message ?? String(error) })
-              if (onError === 'abort') stopped = true
+            if (result.ok) {
+              outcomes.push({
+                index: record.index,
+                id: record.id ?? result.data?.[primaryId],
+                action: record.id ? 'update' : 'create',
+                status: 'ok',
+              })
+            } else {
+              const message = result.data?.error?.message ?? (result.text ? String(result.text).slice(0, 200) : `HTTP ${result.status}`)
+              outcomes.push({ index: record.index, action: record.id ? 'update' : 'create', status: 'failed', error: message })
             }
           }
         } catch (error) {
@@ -364,14 +371,30 @@ export function register(ctx, runtime) {
         }
         const done = outcomes.filter((item) => item.status === 'ok').length
         const failed = outcomes.filter((item) => item.status === 'failed').length
+        const skipped = outcomes.filter((item) => item.status === 'skipped').length
         await finishPlan(runtime, claimed, failed > 0 && onError === 'abort' ? 'failed' : 'executed', { outcomes })
-        return textOut(`批量执行完成：成功 ${done}，失败 ${failed}。\n${table(outcomes, [
-          { key: 'index', label: '#' },
-          { key: 'action', label: '动作' },
-          { key: 'id', label: 'id' },
-          { key: 'status', label: '结果' },
-          { key: 'error', label: '错误' },
-        ])}`)
+        const heading = `批量执行完成：成功 ${done}，失败 ${failed}${skipped ? `，未发送 ${skipped}` : ''}。`
+        if ((args.detail ?? 'summary') === 'full') {
+          return textOut(`${heading}\n${table(outcomes, [
+            { key: 'index', label: '#' },
+            { key: 'action', label: '动作' },
+            { key: 'id', label: 'id' },
+            { key: 'status', label: '结果' },
+            { key: 'error', label: '错误' },
+          ])}`)
+        }
+        const shown = outcomes.filter((item) => item.status !== 'ok').slice(0, 10)
+        const pointer = `完整逐条结果在设置页「待执行计划 → 查看」（计划 ${claimed.id}）；加 detail="full" 可在此直接打印。`
+        const failures = shown.length
+          ? `\n失败/未发送样例（最多 10 条）:\n${table(shown, [
+              { key: 'index', label: '#' },
+              { key: 'action', label: '动作' },
+              { key: 'id', label: 'id' },
+              { key: 'status', label: '结果' },
+              { key: 'error', label: '错误' },
+            ])}`
+          : ''
+        return textOut(`${heading}\n${pointer}${failures}`)
       }
 
       throw new DvError(`未知 action：${args.action}`, { code: 'bad-action', hint: `可用：${ACTIONS.join(', ')}。` })
