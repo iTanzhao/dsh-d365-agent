@@ -1,0 +1,135 @@
+# d365-agent
+
+[English](README.md) · **简体中文**
+
+DeepSeek Harness（DSH）插件，做 Dynamics 365 / Dataverse 的事：**34 个受控原语**、用 Markdown 写的**技能**、本地配置页。所有调用走同一个网关，所有写操作一律 *计划 → 确认 → 执行*。
+
+状态：**alpha 0.3.0**，见 [CHANGELOG](CHANGELOG.zh-CN.md)。
+
+- 架构：[docs/architecture.zh-CN.md](docs/architecture.zh-CN.md)
+- 验收记录：[docs/acceptance.zh-CN.md](docs/acceptance.zh-CN.md)
+- 架构图（两页）：[docs/d365-agent.drawio](docs/d365-agent.drawio)
+
+## 为什么重写
+
+旧的 `dsh-d365-kit` 是"一个能力一个工具"：每加一项能力都要改代码、发版、加一个权限勾选。这次把界线反过来：
+
+- **原语**是通用的、一致的、受控的：34 个工具覆盖管理员在 maker 界面里会做的操作。
+- **技能**是 Markdown 的作业指导书：加一个业务流程 = 加一个 `.md`，不用发版。
+- **一道门**：环境 × 操作类决定能跑什么；写操作永远需要人确认过的计划。
+
+## 环境要求
+
+- 带插件能力的 DeepSeek Harness（推荐桌面版）。
+- 只用 Node 内置模块：无第三方依赖、无原生模块。
+- 一个 Dataverse 环境和一个应用用户（client id + client secret），并授予需要的角色/权限。
+
+## 安装
+
+```text
+plugin_manager install_bundle target=<repo-root>
+```
+
+也可以在 DSH 插件管理器里装这个目录。新会话里就能看到工具。
+
+插件代码（`index.js`、`tools/`、`lib/`）**不会热重载**：更新后重启 DSH。配置页（`client.js`）只需浏览器刷新（F5）。
+
+## 配置
+
+```text
+dv_env action=save environment=dev url=https://contoso-dev.crm5.dynamics.com tenantId=<tenant-id> clientId=<app-id> clientSecret=<secret>
+dv_env action=check environment=dev
+dv_env action=permissions environment=dev
+dv_env action=set-permission environment=dev capability=data.write enabled=true
+```
+
+- 默认开启：`data.read`、`metadata.read`、`ops.read`。
+- 默认关闭：所有写类——`data.write`、`data.delete`、`data.access`、`metadata.write`、`webresource.write`、`solution.write`、`security.write`、`message.invoke`、`workflow.write`、`plugin.write`、`ops.write`、`data.migrate`。
+- 密钥写入 `secrets.json`（权限 0600），`config.json` 只引用；环境变量 `D365_<ENV>_<KIND>` 优先（适合 CI）。
+- 认证：应用用户 + 客户端密钥（client credentials）。本版不支持委托登录或 OBO。
+
+## 一次调用怎么走
+
+```
+模型 → dv_* 工具 → 网关（环境 → 能力 → 确认 → 认证/审计）→ Dataverse
+```
+
+- **环境门**：环境必须已注册，凭据可解析。
+- **能力门**：工具映射到 15 个操作类之一，环境必须允许该类。
+- **确认门**：写工具先返回计划（对象、数量、旧值→新值、影响），人确认后执行一次，10 分钟过期。
+- **审计**：每次调用记录谁、哪个环境、哪个工具、结果。
+
+技能文件是纯文本：它只能产出指令，不能新增工具、不能调 Dataverse、不能读凭据。
+
+## 工具
+
+| 工具 | 所需能力 | 说明 |
+| --- | --- | --- |
+| `dv_env` | —（本地） | 注册环境、测试连通、查看/修改权限矩阵 |
+| `dv_whoami` | data.read | 我是谁、哪个组织、什么角色 |
+| `dv_search` | data.read | 全组织全文检索（需开启相关性搜索） |
+| `dv_org` | data.read | 组织身份与常用设置（只读） |
+| `dv_query` | data.read | 检索 / 计数 / 分组 / FetchXML / 分页 |
+| `dv_write` | data.write | 新增 / 更新 / upsert / 关联 / 批量 |
+| `dv_delete` | data.delete | 按 GUID 或按条件（预览后计划）删除，级联按关系设置 |
+| `dv_access` | data.access | 分享 / 改分享 / 收回 / 换负责人 |
+| `dv_state` | data.write | 赢单·输单·关单·重开（商机/报价/订单/案例） |
+| `dv_metadata_read` | metadata.read | 表 / 列 / 窗体 / 视图 / 选项集 / 关系 |
+| `dv_metadata_write` | metadata.write | 列 / 选项值 / 表 / 关系 / 视图列（计划发布） |
+| `dv_view` | metadata.write（发布需 solution.write） | 系统视图：新建 / 改（改名、增删列）/ 删；默认发布 |
+| `dv_form` | metadata.write（发布需 solution.write） | 主窗体 FormXml：查看 / 加字段 / 删字段 / 改显示名；默认发布 |
+| `dv_webresource` | webresource.write | Web 资源的新增与更新 |
+| `dv_translate` | metadata.read / metadata.write | 按语言的本地化显示名，改完发布 |
+| `dv_solution` | solution.write | 解决方案、组件、发布、导出 / 导入 |
+| `dv_security` | security.write | 角色、团队、成员、权限 |
+| `dv_invoke` | 按消息映射 | 单条消息逃生口；未登记的消息拒绝 |
+| `dv_duplicate` | data.read / data.write | 重复规则、重复检查、合并 |
+| `dv_attachment` | data.read / data.write / data.delete | 附件与文件列：列 / 下载 / 上传 / 删除 |
+| `dv_job` | ops.read / ops.write | 系统作业：列表 / 详情 / 取消 |
+| `dv_diag` | ops.read | 插件跟踪日志与失败作业摘要 |
+| `dv_audit` | data.read | 平台审计：谁改了什么、旧值→新值 |
+| `dv_workflow` | data.read / workflow.write | 工作流、业务规则、操作：查看/详情、启用/停用 |
+| `dv_pluginreg` | data.read / plugin.write | 插件程序集、类型、步骤、映像：查询 + 建/启停/改/删步骤与映像 |
+| `dv_import` | data.read / data.write | CSV 经平台导入引擎（解析→转换→导入）与导出 |
+| `dv_diff` | metadata.read（两端） | 跨环境比对元数据：表 / 列 / 选项集 / 视图列 |
+| `dv_assess` | metadata.read（导出需 solution.write） | 解决方案导入预演：会新建、覆盖、缺依赖什么 |
+| `dv_fieldsecurity` | data.read / data.write / data.delete | 字段安全配置文件与列权限：列表/检查/授予/撤销/指派 |
+| `dv_chart` | data.read | 系统 / 个人图表：列表与定义（只读） |
+| `dv_dashboard` | data.read | 仪表板（systemform type 0）：列表、布局 XML、引用的视图/图表（只读） |
+| `dv_sitemap` | data.read | 站点地图与模型驱动应用：列表 / 详情 / 应用清单（只读） |
+| `dv_activity` | data.read / data.write | 任务、电话、约会、邮件：列表，带 regarding 创建，完成 |
+| `dv_queue` | data.read | 队列与队列项（只读；入队与路由不在范围内） |
+
+写工具共用一个契约：计划 → 确认 → 执行；元数据与批量计划 10 分钟过期，且绑定环境与内容哈希。
+
+## 技能
+
+插件自带 3 个内置技能：
+
+- `d365-agent-changes`——通用变更流程：先读结构 → 计划 → 确认 → 执行 → 发布并验证。
+- `d365-agent-metadata-compare`——对比两个环境，输出并排差异与风险提示。
+- `d365-agent-migration`——跨环境搬记录：先对齐结构，再按批迁移并抽样验证。
+
+在设置页「技能」里管理：启停、用文件选择器导入本地 `.md`、更新、删除；内置技能只能停用不能删除。改动只影响本机，新会话需重启 DSH。
+
+本地技能放在 `<数据目录>/skills/*.md`；社区技能是 `other_skills/` 下经 PR 合并的 Markdown。
+
+## 诚实边界
+
+- 窗体：`dv_form` 只改**主窗体**的字段（加/删/改显示名），自定义子窗体、分栏布局、设计器级操作仍在浏览器里做。
+- 不做 N:N 数据迁移；不做云流编辑、SSRS 报表、备份恢复、环境生命周期（PPAC）。
+- 直连拦截能识别把 org URL 当参数传的常见形态；手写 `curl` 仍可绕过。网关不是网络边界。
+- `dv_invoke` 是逃生口不是万能钥匙：未登记消息按 `message-unclassified` 拒绝。
+- 翻译：Web API 没有翻译包导入导出，`dv_translate` 只改显示名标签。
+
+## 开发
+
+```text
+node --test test/*.test.js
+```
+
+项目没有外部依赖、没有构建步骤；`client.js` 是 DSH Web 壳直接加载的纯 ESM。
+
+## 许可证
+
+许可证尚未确定——暂按"源码可见"处理，再分发前请联系维护者。

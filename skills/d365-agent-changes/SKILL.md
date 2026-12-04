@@ -17,7 +17,7 @@ description: "在 Dataverse 里做变更的通用流程：先读结构、再计�
 
 - 结构变更：`dv_metadata_write action=plan-*` 生成计划 → 把计划内容和影响讲给用户 → 用户批准后 `action=execute`。
 - 记录写入：`dv_write`（单条会弹确认；批量先 `action=plan-batch`，再 `execute`）。
-- 删除：`dv_delete`。先查清引用（`dv_metadata_read resource=relationships`），说明级联会按关系设置自动删除子记录；不支持按条件删。
+- 删除：`dv_delete`。先查清引用（`dv_metadata_read resource=relationships`），说明级联会按关系设置自动删除子记录；按条件删要走 `plan-filter` 预览（匹配数 + 样例 id）再执行。
 - 权限：`dv_security` 无确认读，有确认写。
 
 ## 3. 执行后必须验证
