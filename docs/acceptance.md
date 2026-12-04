@@ -72,7 +72,7 @@
 
 | 步 | 操作 | 期望错误 |
 |---|---|---|
-| 6a | `dv_env` set-permission 关闭 `data.write` → 调 `dv_write` | `capability-denied` + hint（去设置勾选） |
+| 6a | 用户到配置页关闭 `data.write` → 调 `dv_write` | `permission-denied` + hint（模型只提醒，不改矩阵） |
 | 6b | 恢复 `data.write` | 恢复正常 |
 | 6c | 未登记消息：`dv_invoke` message=`FooBar` | `message-unclassified`，不执行 |
 | 6d | 过期计划：建一个计划后篡改其文件再 execute | `plan-invalid`（内容与创建时不一致），无写入 |

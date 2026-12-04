@@ -10,7 +10,7 @@
 plugin_manager install_bundle target=<repo-root>
 ```
 
-或在 DSH 插件管理里安���本目录。安装后新会话生效。
+或在 DSH 插件管理里安装本目录。安装后新会话生效。
 
 ## 配置
 

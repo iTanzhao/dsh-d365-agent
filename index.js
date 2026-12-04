@@ -2,7 +2,7 @@
  * `dsh-d365-agent` — Dataverse tooling for DSH.
  *
  * Thirteen tools, one gated data path:
- *   dv_env              register environments, test them, edit the permission matrix
+ *   dv_env              register environments, test them, read the permission matrix (edits are page-only)
  *   dv_query            count / group / sample / query / fetchxml over business records
  *   dv_write            create / update / upsert / associate, plus plan-batch + execute
  *   dv_delete           delete explicit records (cascade follows relationship settings)
@@ -52,7 +52,7 @@ export const inject = ['tools']
 const CONTRACT = `D365 访问契约（内置规则，不可停用）：
 1. 访问 Dataverse 只能通过 dv_* 工具；不要用 shell、脚本或网页工具直接访问 *.dynamics.com 或 Entra 登录端点。
 2. 所有写操作（记录、删除、元数据、解决方案、安全、Web 资源）必须先给出计划、等用户确认后再执行；确认被取消就停止，不要换一条路径绕过。
-3. 被拒绝（permission-denied / message-unclassified）时，说明是哪个环境的哪个操作类没有开启，请用户到配置页勾选；不要自行获取令牌或改用其他身份。
+3. 被拒绝（permission-denied / message-unclassified）时，说明是哪个环境的哪个操作类没有开启，请用户到该插件的环境配置页自己勾选；你没有任何修改权限矩阵的工具，不要尝试用 dv_env 改，也不要自行获取令牌或改用其他身份。
 4. 批量操作优先用 dv_write 的 plan-batch 或 dv_delete 的 ids 参数，不要逐条循环调用。
 5. 不确定表名/字段名时先 dv_metadata_read；不确定当前身份时先 dv_whoami。`
 

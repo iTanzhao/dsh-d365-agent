@@ -188,9 +188,9 @@
 
 统一返回 `{ code, message, hint, detail }`：
 
-- `capability-denied` → hint: 打开 设置 → 权限 → 勾选「X」，并提示该环境当前哪些类被关闭。
+- `capability-denied` → hint: 请用户到该插件的环境配置页，为这个环境勾选「X」；同时提示该环境当前哪些类被关闭。
 - `env-unknown` / `env-unreachable` → hint: 检查环境配置。
-- `message-unclassified` → hint: 该消息未归类，需在配置页登记或联系维护者。
+- `message-unclassified` → hint: 该消息未归类，需在代码里登记映射并审核，不能靠改配置绕过；模型没有任何修改权限矩阵的工具。
 - `confirmation-required` → 返回计划摘要与确认入口，不执行。
 
 错误码要稳定，skill 与配置页都依赖它们。
@@ -199,6 +199,7 @@
 
 - 环境配置里的凭据决定 Dataverse 身份（v1 用应用用户）。
 - 聊天中的操作者在审计里单独记录（「谁点的确认」）。
+- 权限矩阵只能由人在配置页修改：`dv_env` 只提供 `permissions` 只读视图，模型没有任何改矩阵的工具（一个能给自己开闸的模型等于没有闸）。
 - 若后续需要「按真人权限执行」，走 delegated/OBO，作为 P2 的升级路径，不改变本章模型。
 
 ### 4.7 环境认证（v1 定稿：仅客户端密钥）
@@ -242,7 +243,7 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 
 | 原语 | 职责 | 操作类 | 批量 | 确认 |
 |---|---|---|---|---|
-| `dv_env` | 环境注册、连通性检查、编辑 | —（本地） | — | 否 |
+| `dv_env` | 环境注册、连通性检查、权限矩阵只读视图（改矩阵只能在配置页） | —（本地） | — | 否 |
 | `dv_query` | 查询记录；支持 OData 与 FetchXML；分页、计数、分组 | `data.read` | 是 | 否 |
 | `dv_write` | 创建/更新/按备用键 upsert；N:1 绑定；N:N 关联 | `data.write` | 是（≤1000/批） | 是 |
 | `dv_delete` | 按 ids 删除（≤1000，一次确认）；按 filter 删除走「预览计划→执行」，执行时复算、超上限中止；级联行为沿用关系中配置的 cascade 设置 | `data.delete` | 是 | 是 |

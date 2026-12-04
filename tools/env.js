@@ -1,9 +1,13 @@
 /**
- * `dv_env` — the environment registry and the permission matrix.
+ * `dv_env` — the environment registry, plus a read-only view of the matrix.
  *
  * Environments are keyed (dev / test / prod) and each carries its own
  * credential references and its own capability grants. A secret passed to
  * `save` is written to `secrets.json` (0600), never into `config.json`.
+ *
+ * The matrix itself is edited only in the settings page: a model that can
+ * widen its own gate has no gate. `permissions` exists so it can *report*
+ * what is granted, not change it.
  *
  * `check` resolves the token and calls WhoAmI, then reads the organization,
  * the application user and its roles: "connected" means a real request came
@@ -11,13 +15,12 @@
  */
 import { CLOUDS, resolveEnvValue } from '../lib/auth.js'
 import { saveEnvironmentSecrets } from '../lib/config.js'
-import { CAPABILITY_BY_ID } from '../lib/capabilities.js'
-import { describeMatrix, setCapability } from '../lib/policy.js'
+import { describeMatrix } from '../lib/policy.js'
 import { DvError } from '../lib/errors.js'
 import { json, kv, table } from '../lib/format.js'
 import { textOut } from '../lib/tool-runtime.js'
 
-const ACTIONS = ['list', 'show', 'save', 'remove', 'check', 'permissions', 'set-permission']
+const ACTIONS = ['list', 'show', 'save', 'remove', 'check', 'permissions']
 const CLOUD_NAMES = Object.keys(CLOUDS)
 
 function assertUrl(url) {
@@ -66,8 +69,8 @@ export function register(ctx, runtime) {
     name: 'dv_env',
     description:
       'Environment registry: list, show, save (register or update one environment), remove, check connectivity, '
-      + 'view the capability matrix, or grant/revoke one operation class for one environment. '
-      + 'Secrets are written to secrets.json, never to config.json. '
+      + 'view the capability matrix. Changing the matrix is deliberately not a tool: only the person can grant an '
+      + 'operation class in the settings page. Secrets are written to secrets.json, never to config.json. '
       + 'Run `list` before answering whether an environment exists; use the dv_* tools for Dataverse work.',
     parameters: {
       type: 'object',
@@ -88,8 +91,6 @@ export function register(ctx, runtime) {
         clientSecretEnv: { type: 'string', description: 'For save: env var name that holds clientSecret.' },
         credentialExpiresAt: { type: 'string', description: 'For save: ISO date when the client secret expires.' },
         defaultEnvironment: { type: 'boolean', description: 'For save: also make this the default environment.' },
-        capability: { type: 'string', description: 'For set-permission: operation class id, such as data.write.' },
-        enabled: { type: 'boolean', description: 'For set-permission: grant (true) or revoke (false).' },
       },
     },
     output: {
@@ -263,29 +264,10 @@ export function register(ctx, runtime) {
         ])}\n\n来源 default 表示内置默认值；override 表示按环境改过。`)
       }
 
-      if (args.action === 'set-permission') {
-        const { key } = await runtime.findEnv(args)
-        if (!args.capability || !CAPABILITY_BY_ID.has(args.capability)) {
-          throw new DvError(`未知操作类：${args.capability ?? '（缺失）'}`, {
-            code: 'unknown-capability',
-            hint: `可用：${[...CAPABILITY_BY_ID.keys()].join(', ')}。`,
-          })
-        }
-        const capability = CAPABILITY_BY_ID.get(args.capability)
-        const enabled = args.enabled === true
-        await runtime.confirm(ctx, exec, {
-          header: `${enabled ? '开启' : '关闭'} ${key} 的「${capability.label}」`,
-          question: `${enabled ? '允许' : '禁止'}该环境执行「${capability.label}」类操作（${args.capability}）？`,
-          detail: '这是本机策略，改动立即生效并写入 config.json；不改变云端应用用户的角色。',
-        })
-        const policy = setCapability(config.policy, key, args.capability, enabled)
-        const next = structuredClone(config)
-        next.policy = policy
-        await runtime.saveConfig(next)
-        return textOut(`已${enabled ? '开启' : '关闭'} ${key} 的 ${args.capability}。\n${json(describeMatrix(policy, key))}`)
-      }
-
-      throw new DvError(`未知 action：${args.action}`, { code: 'bad-action', hint: `可用：${ACTIONS.join(', ')}。` })
+      throw new DvError(`未知 action：${args.action}`, {
+        code: 'bad-action',
+        hint: `可用：${ACTIONS.join(', ')}。要改权限矩阵，请让用户到该插件的环境配置页自己勾选。`,
+      })
     },
   })
 }
