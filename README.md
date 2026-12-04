@@ -2,6 +2,8 @@
 
 面向 D365 / Dataverse 的 DSH 插件：工具层原语 + Markdown Skill + 配置页面，按环境授予操作类。
 
+当前版本 **0.3.0（alpha）**，变更见 `CHANGELOG.md`。
+
 设计见 `docs/architecture.md`（v0.2）与 `docs/d365-agent.drawio`。
 
 ## 安装（本机 DSH）
@@ -11,6 +13,8 @@ plugin_manager install_bundle target=<repo-root>
 ```
 
 或在 DSH 插件管理里安装本目录。安装后新会话生效。
+
+插件代码（`index.js`、`tools/`、`lib/`）不热重载：每次更新后要重启 DSH 才会加载新工具；`client.js` 是页面代码，F5 即可。
 
 ## 配置
 
