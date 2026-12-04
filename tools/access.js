@@ -10,7 +10,7 @@ import { assertRecordKey } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
 import { textOut } from '../lib/tool-runtime.js'
 
-const ACTIONS = ['grant', 'modify', 'revoke', 'assign']
+const ACTIONS = ['grant', 'modify', 'revoke', 'assign', 'check']
 const RIGHTS = ['ReadAccess', 'WriteAccess', 'AppendAccess', 'AppendToAccess', 'CreateAccess', 'DeleteAccess', 'ShareAccess', 'AssignAccess']
 
 function setOf(entity) {
@@ -35,7 +35,30 @@ function parseMask(accessMask) {
 
 function principalOf(entity, id) {
   const kind = entity === 'team' ? 'team' : 'systemuser'
-  return { [`${kind}id`]: id }
+  return { '@odata.type': `Microsoft.Dynamics.CRM.${kind}`, [`${kind}id`]: id }
+}
+
+/**
+ * Dataverse actions like GrantAccess take a *target* entity reference, not
+ * `{ targetid, targetentityname }` — and they are unbound, so the record id
+ * has to travel inside the body. Resolve the logical name and primary key
+ * from metadata instead of guessing (`opportunityid` vs `accountid`).
+ */
+async function entityTarget(runtime, key, env, entity) {
+  const entityName = String(entity ?? '').trim()
+  const logical = /s$/i.test(entityName) ? entityName.slice(0, -1) : entityName
+  const response = await runtime.gateway.request(key, env, {
+    method: 'GET',
+    path: `EntityDefinitions(LogicalName='${logical}')`,
+    query: { $select: 'LogicalName,PrimaryIdAttribute' },
+    capability: 'data.read',
+    tool: 'dv_access',
+  })
+  const data = response?.data ?? {}
+  if (!data.LogicalName) {
+    throw new DvError(`找不到表定义：${entity}`, { code: 'bad-entity', hint: '传实体逻辑名（account）或集合名（accounts）。' })
+  }
+  return { logical: data.LogicalName, idName: data.PrimaryIdAttribute ?? `${data.LogicalName}id` }
 }
 
 export function register(ctx, runtime) {
@@ -50,7 +73,7 @@ export function register(ctx, runtime) {
       additionalProperties: false,
       required: ['action', 'entity', 'id', 'principalId'],
       properties: {
-        action: { type: 'string', enum: ACTIONS, description: 'grant / modify / revoke / assign.' },
+        action: { type: 'string', enum: ACTIONS, description: 'grant / modify / revoke / assign / check (read the principal\'s current access).' },
         entity: { type: 'string', description: 'Entity logical name or collection name.' },
         id: { type: 'string', description: 'Record GUID.' },
         principalId: { type: 'string', description: 'User or team GUID (the principal).' },
@@ -81,6 +104,27 @@ export function register(ctx, runtime) {
         throw new DvError('principalId 需要 GUID。', { code: 'bad-id' })
       }
       const principal = principalOf(args.principalEntity, principalId)
+      const target = await entityTarget(runtime, key, env, args.entity)
+      const targetRef = { '@odata.type': `Microsoft.Dynamics.CRM.${target.logical}`, [target.idName]: recordId }
+
+      if (args.action === 'check') {
+        const response = await runtime.gateway.request(key, env, {
+          method: 'GET',
+          path: 'RetrievePrincipalAccess(Target=@target,Principal=@principal)',
+          query: {
+            '@target': JSON.stringify(targetRef),
+            '@principal': JSON.stringify(principal),
+          },
+          capability: 'data.access',
+          signal: exec?.signal,
+          tool: 'dv_access',
+        })
+        const rights = response?.data?.AccessRights ?? []
+        const label = args.principalEntity === 'team' ? '团队' : '用户'
+        return textOut(rights.length
+          ? `${label} ${principalId} 对 ${set}(${recordId}) 有直接权限：${rights.join(', ')}（不含通过角色/团队继承的权限）。`
+          : `${label} ${principalId} 对 ${set}(${recordId}) 没有直接分享权限（可能仍有角色或团队带来的访问）。`)
+      }
 
       if (args.action === 'assign') {
         const confirmed = await runtime.confirm(ctx, exec, {
@@ -111,13 +155,12 @@ export function register(ctx, runtime) {
       })
       if (!confirmed) return textOut('已取消。')
 
-      const target = { targetid: recordId, targetentityname: set }
       const body = args.action === 'revoke'
-        ? { Target: target, RevokePrincipal: { Principal: principal } }
-        : { Target: target, PrincipalAccess: { Principal: principal, AccessMask: mask } }
+        ? { Target: targetRef, RevokePrincipal: principal }
+        : { Target: targetRef, PrincipalAccess: { Principal: principal, AccessMask: mask } }
       await runtime.gateway.request(key, env, {
         method: 'POST',
-        path: `${set}(${recordId})/Microsoft.Dynamics.CRM.${actionName}`,
+        path: actionName,
         body,
         capability: 'data.access',
         signal: exec?.signal,
