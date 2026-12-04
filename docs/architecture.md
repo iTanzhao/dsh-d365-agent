@@ -255,6 +255,7 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_invoke` | 任意 action/function | 按消息映射 | 否 | 写类映射则要 |
 | `dv_job` | 异步作业列表、详情、取消（P1 首项，已实现） | `ops.read` / `ops.write` | 是 | 取消要 |
 | `dv_diag` | 跟踪日志、失败作业摘要、跟踪开关提示（已实现） | `ops.read` | 是 | 否 |
+| `dv_audit` | 审计记录列表、单记录变更时间线（改前改后）；空结果提示"审计未开启"（已实现） | `data.read` | 是 | 否 |
 | `dv_import` | CSV 导入（平台引擎：Parse→Transform→ImportRecords）与导出、状态（已实现） | `data.write` / `data.read` | 是 | 是 |
 
 ### 5.2 批量语义
@@ -295,6 +296,7 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_assess` | 导入影响：层覆盖、组件缺失、选项值丢失 | 这个方案导到 UAT 会不会炸 | `metadata.read` | P1 | 只读，导入前必查 |
 | `dv_duplicate` | 重复检测规则、RetrieveDuplicates、Merge 编排 | 把重复客户合了 | `data.read` / `data.write` | P2（✅ 已实现 rules/check/merge） | 单次 Merge 走 `dv_invoke` 亦可 |
 | `dv_attachment` | 备注附件（annotation）与文件/图片列的上传、下载、删除 | 把合同 PDF 挂到这个客户 | `data.read` / `data.write` / `data.delete` | P1（✅ 已实现） | 二进制不进模型：只传本地路径与字节数 |
+| `dv_audit` | audits 表 + changedata 解析：记录/表/用户/操作筛选，单记录变更时间线（改前改后） | 这单金额谁改的、改前是多少 | `data.read` | P1（✅ 已实现） | 空结果要区分"没改"与"没开审计"，否则模型会误判 |
 
 **既有原语的补充项**：
 
