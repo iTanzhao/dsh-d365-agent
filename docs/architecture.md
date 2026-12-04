@@ -509,24 +509,24 @@ dsh-d365-agent/
 
 ---
 
-## 11. 场景 → 原语对照（占位）
+## 11. 场景 → 原语对照
 
-先用通用场景占位，等真实项目场景替换。
+首轮验收在 Demo（`https://contoso-dev.crm5.dynamics.com`）上执行，记录见 `docs/acceptance.md`。下表每行都是「调用序列 + 前置 + 校验点」跑通过的（✅）或环境/原语暂不支持的（⏳）。
 
-| # | 场景 | 原语组合 | 操作类 |
-|---|---|---|---|
-| 1 | 新建业务表并加字段 | `dv_metadata_write` | metadata.write |
-| 2 | 改选项值并同步视图/窗体 | `dv_metadata_read` → `dv_metadata_write` | metadata.read / write |
-| 3 | 批量改某类记录的字段 | `dv_query` → `dv_write` | data.read / write |
-| 4 | 给团队配角色 | `dv_query`(team) → `dv_security` | data.read / security.write |
-| 5 | 分享记录给用户 | `dv_query` → `dv_access` | data.read / data.access |
-| 6 | A 环境数据搬到 B | 源 `dv_query` → 目标 `dv_write` | data.read / data.write / migrate |
-| 7 | 排查插件报错 | `dv_diag` → `dv_query` | ops.read / data.read |
-| 8 | 发布解决方案 | `dv_solution` | solution.write |
-| 9 | 处理失败的异步作业 | `dv_job` → `dv_diag` | ops.read |
-| 10 | 表单加字段并发布 | `dv_metadata_read` → `dv_metadata_write` → `dv_solution` | metadata.read / write / publish |
+| # | 场景 | 调用序列 | 操作类 | 首轮结果 |
+|---|---|---|---|---|
+| 1 | 查询与计数（含过滤） | `dv_query count/sample/group/fetchxml` | data.read | ✅（计数未带 `$apply` 时踩过 Edm.Int32，已修） |
+| 2 | 加字段并发布 | `dv_metadata_read attributes` → `dv_metadata_write plan-add-attribute` → `execute` | metadata.read/write | ✅（`LogicalName` 小写、`RequiredLevel` 用 `{Value}`） |
+| 3 | 批量建/删 | `dv_write plan-batch` → `execute`；`dv_delete plan-filter/ids/execute` | data.write/delete | ✅（20 建 20 删、5 过滤删 5） |
+| 4 | 分享/收回记录 | `dv_access check/grant/revoke` | data.access | ✅（`RetrievePrincipalAccess` 绑定主体；`Revokee`） |
+| 5 | 状态流转（关单/得失） | `dv_state` | data.write | ⏳ Demo 无 `incident`/`opportunity` 表，记入 P1 补验 |
+| 6 | 失败路径 | 关权限→`dv_write`；`dv_invoke FooBar`；篡改计划→execute | — | ✅（三类拒绝均无写入） |
+| 7 | 新建业务表 | `dv_metadata_write`（暂缺 create-table） | metadata.write | ⏳ 待补原语 |
+| 8 | 给团队配角色 | `dv_query`(team) → `dv_security` | security.write | ⏳ 待第二轮 |
+| 9 | 跨环境搬数据 | 源 `dv_query` → 目标 `dv_write` | data.read/write/migrate | ⏳ `dv_import` 在 P1 |
+| 10 | 排查插件/Auto2 作业 | `dv_job` → `dv_diag` → `dv_query` | ops.read | ⏳ P1 |
 
-> **验证方法**：每条场景写出「调用序列 + 前置条件 + 校验点」。全都能表达则原语集成立；表达不了的列为待补原语。
+> **结论**：P0 的 13 个原语覆盖了日常操作的绝大多数；缺口集中在「新建表/解决方案级操作」与「运维诊断（作业/插件跟踪）」，对应 §5.5 的 P1 候选。
 
 ---
 
