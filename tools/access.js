@@ -108,13 +108,13 @@ export function register(ctx, runtime) {
       const targetRef = { '@odata.type': `Microsoft.Dynamics.CRM.${target.logical}`, [target.idName]: recordId }
 
       if (args.action === 'check') {
+        // RetrievePrincipalAccess is *bound to the principal* (systemuser/team),
+        // not to the record: systemusers(<id>)/Microsoft.Dynamics.CRM.RetrievePrincipalAccess(Target=@target)
+        const principalSet = args.principalEntity === 'team' ? 'teams' : 'systemusers'
         const response = await runtime.gateway.request(key, env, {
           method: 'GET',
-          path: 'RetrievePrincipalAccess(Target=@target,Principal=@principal)',
-          query: {
-            '@target': JSON.stringify(targetRef),
-            '@principal': JSON.stringify(principal),
-          },
+          path: `${principalSet}(${principalId})/Microsoft.Dynamics.CRM.RetrievePrincipalAccess(Target=@target)`,
+          query: { '@target': JSON.stringify(targetRef) },
           capability: 'data.access',
           signal: exec?.signal,
           tool: 'dv_access',
