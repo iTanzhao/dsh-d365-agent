@@ -119,7 +119,14 @@ export function register(ctx, runtime) {
           signal: exec?.signal,
           tool: 'dv_access',
         })
-        const rights = response?.data?.AccessRights ?? []
+        const payload = response?.data ?? {}
+        const raw = payload.AccessRights
+        const rights = Array.isArray(raw)
+          ? raw.map(String)
+          : (typeof raw === 'string' ? raw.split(/[,\s]+/).filter(Boolean) : [])
+        if (raw !== undefined && !Array.isArray(raw)) {
+          return textOut(`RetrievePrincipalAccess 返回了非数组结构：${JSON.stringify(payload)}`)
+        }
         const label = args.principalEntity === 'team' ? '团队' : '用户'
         return textOut(rights.length
           ? `${label} ${principalId} 对 ${set}(${recordId}) 有直接权限：${rights.join(', ')}（不含通过角色/团队继承的权限）。`
