@@ -2,6 +2,15 @@
 
 # Changelog
 
+## 0.4.2 (alpha) — 2026-12-04
+
+### Skills: a community folder and a user-facing guide
+
+- **New `other_skills/` folder.** Community skills are now flat `<id>.md` files in the repository, contributed by pull request; merge is the approval and the skill ships with the next release. One file per skill keeps review to a single diff.
+- **Priority is local > community > built-in.** A local file with the same `name` overrides a community or built-in skill, so a team can adapt a playbook without forking the project; the settings page shows each skill's source.
+- **New authoring guide.** `docs/adding-skills.md` (English) and `docs/adding-skills.zh-CN.md`: file anatomy, the four places a skill can live, the quality checklist, the community PR path, private-skill placement, and troubleshooting. `other_skills/README.md` plus `_template.md` give contributors a starting point.
+- The loader skips templates (`_*.md`) and English mirrors (`*.en.md`) in `other_skills/`.
+
 ## 0.4.1 (alpha) — 2026-12-04
 
 ### Security and reliability fixes

@@ -368,12 +368,15 @@ env_scope: [dev, sit]                  # 空 = 不分环境
 | 来源 | 位置 | 谁能改 | 优先级 |
 |---|---|---|---|
 | builtin | 包内 `skills/` | 维护者发版 | 低 |
+| community | 仓库 `other_skills/*.md`（扁平文件，一个技能一个文件） | 贡献者经 PR 评审 | 中 |
 | local | `${dataDir}/skills/*.md` + 设置页「添加本地技能」记录的路径 | 本机使用者 | 高 |
 
-- 社区贡献走同一条 PR 通道，合并后作为 builtin 随包发布；「来源」字段只区分 builtin/local，避免多一套加载路径。
-- 同一 `id` 冲突不静默覆盖：内置优先，设置页添加时直接拒绝并提示改 `name`。
+- **本地 > 社区 > 内置**：更个人的副本优先。团队用一个同 `name` 的本地文件就能覆盖内置作业书，不必 fork 项目。
+- 同一 `name` 冲突不静默覆盖：按优先级只注册一个，设置页显示来源，被遮住的副本可解释；添加与更高优先级重名的本地文件会被拒绝并提示改名。
+- 社区文件是扁平 `*.md`；`_template.md`（下划线开头）与 `*.en.md` 英文对照不注册。合并即批准，随下一个版本发布。
 - 设置页可停用任何技能（含内置），但不删除内置文件；启停写 `config.skills.disabled`，重启 DSH 后对新会话生效。
 - 注册表是本地设置，不是权限门：技能只组合 `dv_*` 调用，权限仍由环境矩阵决定。
+- 面向使用者的编写与贡献指南：`docs/adding-skills.zh-CN.md`（英文版 `docs/adding-skills.md`）。
 
 ### 6.3 模板
 
@@ -488,8 +491,9 @@ dsh-d365-agent/
     audit.js  errors.js  format.js
     tool-runtime.js  config.js  compare.js  zip.js  skill.js  webui.js
   tools/                      # 34 个原语（见 5.1）
-  skills/<name>/SKILL.md      # 内置 skill（12 个，目录自动发现）
-  docs/                       # 架构、验收、架构图
+  skills/<name>/SKILL.md      # 内置 skill（12 个，目录自动发现；SKILL.en.md 为英文对照）
+  other_skills/<id>.md        # 社区 skill，一个文件一个技能（PR 合并）
+  docs/                       # 架构、验收、添加技能指南、平台说明、架构图
   test/                       # node --test
 ```
 

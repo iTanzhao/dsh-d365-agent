@@ -4,11 +4,12 @@
 
 A DeepSeek Harness (DSH) plugin for Dynamics 365 / Dataverse: **34 gated primitives**, Markdown **skills** for the workflows, and a local settings page. Every call goes through one gateway, and every write is *plan → confirm → execute*.
 
-Status: **alpha 0.4.0**. See [CHANGELOG.md](CHANGELOG.md).
+Status: **alpha 0.4.2**. See [CHANGELOG.md](CHANGELOG.md).
 
 - Architecture: [docs/architecture.md](docs/architecture.md)
 - Acceptance run: [docs/acceptance.md](docs/acceptance.md)
-- Diagram (two pages): [docs/d365-agent.drawio](docs/d365-agent.drawio)
+- Adding a skill: [docs/adding-skills.md](docs/adding-skills.md)
+- Diagram (five pages): [docs/d365-agent.drawio](docs/d365-agent.drawio)
 
 ## Design
 
@@ -128,9 +129,13 @@ Day-to-day operations and governance (why they are split this way and what is de
 
 Manage them on the settings page (**Skills** tab): enable/disable, import a local `.md` via file picker, update, delete. Built-in skills can only be disabled, not deleted. Changes are local; restart DSH for new sessions.
 
-Adding a built-in skill is just a `skills/<name>/SKILL.md` (plus an optional `SKILL.en.md` mirror): the loader discovers directories, so no code change is needed.
+Three sources, one priority: **local > community > bundled**. A local file with the same `name` overrides a community or built-in skill, which is how a team adapts a playbook without forking the project.
 
-Local skills live in `<data dir>/skills/*.md`; community skills are Markdown files under `other_skills/` merged by pull request.
+- **Built-in** — `skills/<name>/SKILL.md` (+ optional `SKILL.en.md` mirror); the loader discovers directories, so no code change is needed.
+- **Community** — flat files in `other_skills/*.md`, contributed by pull request. Merge is the approval. See [other_skills/README.md](other_skills/README.md).
+- **Local** — `<data dir>/skills/*.md` or any path added on the settings page.
+
+Writing your own skill (file format, quality checklist, private-skill placement, troubleshooting): [docs/adding-skills.md](docs/adding-skills.md) · [简体中文](docs/adding-skills.zh-CN.md).
 
 ## Honest limits
 

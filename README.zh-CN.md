@@ -4,11 +4,12 @@
 
 DeepSeek Harness（DSH）插件，做 Dynamics 365 / Dataverse 的事：**34 个受控原语**、用 Markdown 写的**技能**、本地配置页。所有调用走同一个网关，所有写操作一律 *计划 → 确认 → 执行*。
 
-状态：**alpha 0.4.0**，见 [CHANGELOG](CHANGELOG.zh-CN.md)。
+状态：**alpha 0.4.2**，见 [CHANGELOG](CHANGELOG.zh-CN.md)。
 
 - 架构：[docs/architecture.zh-CN.md](docs/architecture.zh-CN.md)
 - 验收记录：[docs/acceptance.zh-CN.md](docs/acceptance.zh-CN.md)
-- 架构图（两页）：[docs/d365-agent.drawio](docs/d365-agent.drawio)
+- 自己写技能：[docs/adding-skills.zh-CN.md](docs/adding-skills.zh-CN.md)
+- 架构图（五页）：[docs/d365-agent.drawio](docs/d365-agent.drawio)
 
 ## 设计
 
@@ -128,9 +129,13 @@ dv_env action=set-permission environment=dev capability=data.write enabled=true
 
 在设置页「技能」里管理：启停、用文件选择器导入本地 `.md`、更新、删除；内置技能只能停用不能删除。改动只影响本机，新会话需重启 DSH。
 
-加一个内置技能只需在 `skills/<名字>/` 放下 `SKILL.md`（英文镜像 `SKILL.en.md` 可选但建议成对），加载器自动发现，不需要改代码。
+三个来源，一个优先级：**本地 > 社区 > 内置**。本地文件用同一个 `name` 就能覆盖社区或内置技能，团队改流程不必 fork 项目。
 
-本地技能放在 `<数据目录>/skills/*.md`；社区技能是 `other_skills/` 下经 PR 合并的 Markdown。
+- **内置**：`skills/<名字>/SKILL.md`（英文镜像 `SKILL.en.md` 可选但建议成对），加载器自动发现，不需要改代码。
+- **社区**：`other_skills/*.md` 扁平文件，通过 PR 贡献，合并即批准，见 [other_skills/README.md](other_skills/README.md)。
+- **本地**：`<数据目录>/skills/*.md`，或在设置页添加任意路径。
+
+自己写技能（文件格式、质量清单、私有技能放哪、排障）：[docs/adding-skills.zh-CN.md](docs/adding-skills.zh-CN.md) · [English](docs/adding-skills.md)。
 
 ## 诚实边界
 

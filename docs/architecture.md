@@ -368,12 +368,15 @@ The body has five sections: **When to use / Pre-checks / Steps / Success verific
 | Source | Location | Who can change | Priority |
 |---|---|---|---|
 | builtin | `skills/` in the package | Maintainers via a release | Low |
+| community | `other_skills/*.md` (flat files, one file per skill) | Contributors via a reviewed PR | Middle |
 | local | `${dataDir}/skills/*.md` + paths recorded by "add local skill" on the settings page | The user on this machine | High |
 
-- Community contributions go through the same PR channel and, once merged, ship as builtin with the package; the "source" field distinguishes only builtin/local to avoid a second loading path.
-- A duplicate `id` is never silently overwritten: builtin wins, and adding one on the settings page is rejected outright with a hint to change the `name`.
+- **local > community > bundled.** The more personal copy wins: a team can override a bundled playbook by dropping a local file with the same `name`, without forking the project.
+- A duplicate `name` is never silently overwritten: the highest-priority file registers and the others stay hidden; the settings page shows the source so the shadowed copies are explainable. Adding a local file whose `name` is taken by a higher-priority source is rejected with a hint to rename it.
+- Community files are flat `*.md`; `_template.md` (leading underscore) and `*.en.md` mirrors are not registered. Merge is the approval, and the skill ships with the next release.
 - The settings page can disable any skill (including builtin) but does not delete builtin files; enable/disable writes `config.skills.disabled` and takes effect for new sessions after a DSH restart.
 - The registry is a local setting, not a permission gate: skills only compose `dv_*` calls, and permissions are still decided by the environment matrix.
+- The user-facing guide for authoring and contributing is `docs/adding-skills.md` (English) / `docs/adding-skills.zh-CN.md`.
 
 ### 6.3 Template
 
@@ -488,8 +491,9 @@ dsh-d365-agent/
     audit.js  errors.js  format.js
     tool-runtime.js  config.js  compare.js  zip.js  skill.js  webui.js
   tools/                      # 34 primitives (see 5.1)
-  skills/<name>/SKILL.md      # built-in skills (3)
-  docs/                       # architecture, acceptance, architecture diagram
+  skills/<name>/SKILL.md      # built-in skills (+ SKILL.en.md doc mirror)
+  other_skills/<id>.md        # community skills, one flat Markdown file each (PR-merged)
+  docs/                       # architecture, acceptance, adding-skills, platform notes, diagram
   test/                       # node --test
 ```
 

@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 
 import { readSecrets, removeEnvironmentSecrets, resolveDataDir, saveEnvironmentSecrets } from '../lib/config.js'
 import { Runtime } from '../lib/tool-runtime.js'
-import { allSkills, bundledSkills, parseSkillFile, skillCatalog } from '../lib/skill.js'
+import { allSkills, bundledSkills, communitySkills, parseSkillFile, skillCatalog } from '../lib/skill.js'
 import { assertCapability, effectiveCapabilities } from '../lib/policy.js'
 import { assertPlanUsable, createPlan, finishPlan, PLAN_TTL_MS } from '../lib/plans.js'
 import { classifyMessage, CAPABILITIES } from '../lib/capabilities.js'
@@ -105,6 +105,27 @@ test('skill frontmatter parses, and local files join the bundled catalog', async
   const catalog = skillCatalog(config, dataDir)
   assert.equal(catalog.find((item) => item.id === 'local-demo')?.enabled, false)
   assert.equal(catalog.find((item) => item.source === 'bundled')?.enabled, true)
+})
+
+test('community files register from other_skills, skip templates, and lose to local copies', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'd365-agent-community-'))
+  await writeFile(join(root, 'a.md'), '---\nname: community-a\ndescription: from the community folder\n---\n\nBody')
+  await writeFile(join(root, 'b.en.md'), '---\nname: community-b\ndescription: english mirror only\n---\n\nBody')
+  await writeFile(join(root, '_template.md'), '---\nname: template\ndescription: not a skill\n---\n\nBody')
+  await writeFile(join(root, 'broken.md'), '---\nname: broken\n---\n\nBody')
+
+  const community = communitySkills(root)
+  assert.deepEqual(community.map((skill) => skill.id), ['community-a'])
+  assert.equal(community[0].source, 'community')
+
+  // A local file with the same id wins, which is how a team overrides a skill.
+  const dataDir = await mkdtemp(join(tmpdir(), 'd365-agent-skills-'))
+  await mkdir(join(dataDir, 'skills'), { recursive: true })
+  await writeFile(join(dataDir, 'skills', 'a.md'), '---\nname: community-a\ndescription: local override\n---\n\nBody')
+  const config = { skills: { disabled: [], added: [] } }
+  const all = allSkills(config, dataDir)
+  assert.equal(all.filter((skill) => skill.id === 'community-a').length, 1)
+  assert.equal(all.find((skill) => skill.id === 'community-a')?.source, 'local')
 })
 
 test('every bundled skill has a unique id, a routable description and an English mirror', () => {
