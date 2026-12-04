@@ -125,7 +125,7 @@ export function register(ctx, runtime) {
           ? raw.map(String)
           : (typeof raw === 'string' ? raw.split(/[,\s]+/) : []))
           .filter((right) => right && right !== 'None')
-        if (raw !== undefined && !Array.isArray(raw)) {
+        if (raw !== undefined && !Array.isArray(raw) && typeof raw !== 'string') {
           return textOut(`RetrievePrincipalAccess 返回了非数组结构：${JSON.stringify(payload)}`)
         }
         const label = args.principalEntity === 'team' ? '团队' : '用户'
