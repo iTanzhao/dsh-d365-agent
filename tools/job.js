@@ -17,8 +17,8 @@ import { textOut } from '../lib/tool-runtime.js'
 import { DvError } from '../lib/errors.js'
 import { assertCapability } from '../lib/policy.js'
 
-const STATES = { 0: '就绪', 1: '已挂起', 2: '执行中', 3: '已完成' }
-const STATUSES = {
+export const STATES = { 0: '就绪', 1: '已挂起', 2: '执行中', 3: '已完成' }
+export const STATUSES = {
   0: '等待资源',
   10: '等待',
   20: '执行中',
@@ -28,7 +28,7 @@ const STATUSES = {
   31: '失败',
   32: '已取消',
 }
-const TYPES = {
+export const TYPES = {
   1: '系统事件', 2: '群发邮件', 3: '导入解析', 4: '转换解析', 5: '导入', 6: '活动传播',
   7: '重复检测规则发布', 8: '批量重复检测', 10: '工作流', 11: '快速市场活动',
   13: '批量删除', 14: '删除服务', 15: '索引管理', 18: '组织存储大小', 45: '解决方案更新',
@@ -47,7 +47,7 @@ const STATE_FILTERS = {
   waiting: '(statuscode eq 10 or statecode eq 0)',
 }
 
-function label(map, value) {
+export function label(map, value) {
   const text = map[value]
   return text ? `${value} ${text}` : String(value ?? '')
 }
