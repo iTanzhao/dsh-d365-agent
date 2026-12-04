@@ -56,7 +56,15 @@ function mimeOf(fileName) {
   return MIME[extname(String(fileName)).toLowerCase()] ?? 'application/octet-stream'
 }
 
-/** File / image columns of a table, with their max size when the platform reports it. */
+/**
+ * File / image columns of a table.
+ *
+ * Typed cast segments (`Attributes/Microsoft.Dynamics.CRM.FileAttributeMetadata`)
+ * are the reliable way to ask for these; a plain `Attributes?$filter=` on
+ * `AttributeTypeName` is rejected with `Condition specified on property
+ * AttributeTypeName of type AttributeMetadata is invalid` (0x80044183), and
+ * `MaxSizeInKB` is not on the base AttributeMetadata type at all.
+ */
 async function fileColumns(runtime, key, env, entity, signal) {
   const base = {
     path: `EntityDefinitions(LogicalName='${entity}')/Attributes`,
@@ -64,26 +72,31 @@ async function fileColumns(runtime, key, env, entity, signal) {
     signal,
     tool: 'dv_attachment',
   }
-  let response
-  try {
-    response = await runtime.gateway.request(key, env, {
+  const byCast = async (cast) => {
+    const response = await runtime.gateway.request(key, env, {
       ...base,
-      query: {
-        $select: 'LogicalName,AttributeTypeName,MaxSizeInKB',
-        $filter: "AttributeTypeName/Value eq 'FileAttributeMetadata' or AttributeTypeName/Value eq 'ImageAttributeMetadata'",
-      },
+      path: `${base.path}/${cast}`,
+      query: { $select: 'LogicalName' },
     })
+    return (response.data?.value ?? []).map((row) => ({ LogicalName: row.LogicalName }))
+  }
+  try {
+    const [files, images] = await Promise.all([
+      byCast('Microsoft.Dynamics.CRM.FileAttributeMetadata'),
+      byCast('Microsoft.Dynamics.CRM.ImageAttributeMetadata'),
+    ])
+    return [...files, ...images]
   } catch (error) {
-    // Older / locked-down orgs may reject the nested metadata filter; filter locally.
-    response = await runtime.gateway.request(key, env, {
+    // Very old / locked-down orgs may not expose the cast segments; list and filter locally.
+    const response = await runtime.gateway.request(key, env, {
       ...base,
-      query: { $select: 'LogicalName,AttributeTypeName,MaxSizeInKB' },
+      query: { $select: 'LogicalName,AttributeTypeName' },
+    })
+    return (response.data?.value ?? []).filter((row) => {
+      const type = row.AttributeTypeName?.Value ?? row['AttributeTypeName/Value']
+      return type === 'FileAttributeMetadata' || type === 'ImageAttributeMetadata'
     })
   }
-  return (response.data?.value ?? []).filter((row) => {
-    const type = row.AttributeTypeName?.Value ?? row['AttributeTypeName/Value']
-    return type === 'FileAttributeMetadata' || type === 'ImageAttributeMetadata'
-  })
 }
 
 async function readAnnotation(runtime, key, env, annotationId, signal) {
@@ -179,7 +192,7 @@ export function register(ctx, runtime) {
             fileRows.push({
               kind: 'column',
               name: record.data?.[`${column.LogicalName}_name`] ?? column.LogicalName,
-              size: column.MaxSizeInKB ? `${column.MaxSizeInKB} KB 上限` : '',
+              size: '',
               mime: '',
               id: column.LogicalName,
               created: '',
@@ -234,7 +247,22 @@ export function register(ctx, runtime) {
             tool: 'dv_attachment',
           })
           bytes = response.data
-          fileName = response.headers?.get?.('x-ms-file-name') ?? `${column}.bin`
+          // The response header `x-ms-file-name` is mojibake for non-ASCII
+          // names, so prefer the stored `<column>_name` value when present.
+          let storedName
+          try {
+            const row = await runtime.gateway.request(key, env, {
+              path: `${set}(${recordId})`,
+              query: { $select: `${column}_name` },
+              capability: 'data.read',
+              signal,
+              tool: 'dv_attachment',
+            })
+            storedName = row.data?.[`${column}_name`]
+          } catch {
+            storedName = undefined
+          }
+          fileName = storedName || response.headers?.get?.('x-ms-file-name') || `${column}.bin`
         }
         if (!Buffer.isBuffer(bytes) || bytes.length === 0) {
           throw new DvError('下载结果为空。', { code: 'empty', hint: '该附件/文件列当前没有内容。' })
