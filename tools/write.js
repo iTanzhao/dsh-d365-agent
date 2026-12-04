@@ -1,0 +1,298 @@
+/**
+ * `dv_write` — create, update, upsert, associate, and plan-then-execute batch.
+ *
+ * Single-record actions ask for confirmation on the card that carries the exact
+ * payload (the card is the plan). `plan-batch` stores a plan without writing;
+ * `execute` shows the count and a sample, then re-validates the plan hash and
+ * environment before the first write. A batch is capped at 1000 records: above
+ * that it is a migration, not a write.
+ */
+import { DvError } from '../lib/errors.js'
+import { assertEntityName, assertRecordKey, json, table } from '../lib/format.js'
+import { assertCapability } from '../lib/policy.js'
+import { assertPlanUsable, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
+import { textOut } from '../lib/tool-runtime.js'
+
+const ACTIONS = ['create', 'update', 'upsert', 'associate', 'disassociate', 'plan-batch', 'execute']
+const MAX_BATCH = 1000
+
+function setOf(entity) {
+  const name = assertEntityName(entity)
+  return /s$/i.test(name) ? name : `${name}s`
+}
+
+async function preflight(runtime, envKey) {
+  const config = await runtime.cfg()
+  assertCapability(config.policy, envKey, 'data.write')
+}
+
+/** Turn `{ 'name@odata.bind': ... }`-free plain values into a writable body. */
+function assertValues(values) {
+  if (!values || typeof values !== 'object' || Array.isArray(values)) {
+    throw new DvError('values 必须是一个对象。', { code: 'bad-args', hint: '例如 {"name":"Contoso"}。' })
+  }
+  return values
+}
+
+function summarizeRecord(record) {
+  return json({ id: record.id, values: record.values }, 500)
+}
+
+export function register(ctx, runtime) {
+  return ctx.tools.register({
+    name: 'dv_write',
+    description:
+      'Change business records: create one record, update one record, upsert by key, associate/disassociate a '
+      + 'relationship link, or plan a batch of up to 1000 records then execute it after confirmation. '
+      + 'Every write is confirmed first and needs `data.write` for that environment. '
+      + 'No bulk delete and no delete by filter — that is dv_delete with explicit ids.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['action', 'entity'],
+      properties: {
+        action: { type: 'string', enum: ACTIONS, description: 'What to do.' },
+        entity: { type: 'string', description: 'Entity logical name (account) or collection name (accounts).' },
+        id: { type: 'string', description: 'Record GUID (or alternate key) for update/upsert/associate/disassociate.' },
+        values: { type: 'object', description: 'Fields to write; lookups use "field@odata.bind".' },
+        relationship: { type: 'string', description: 'Navigation property name for associate/disassociate.' },
+        targetEntity: { type: 'string', description: 'Other side collection, e.g. contacts.' },
+        targetId: { type: 'string', description: 'Other side GUID.' },
+        records: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              id: { type: 'string' },
+              values: { type: 'object' },
+            },
+            required: ['values'],
+          },
+          description: 'For plan-batch: [{ id?, values }] with at most 1000 entries.',
+        },
+        planId: { type: 'string', description: 'For execute: id returned by plan-batch.' },
+        onError: { type: 'string', enum: ['abort', 'continue'], description: 'Batch behavior on failure.' },
+        environment: { type: 'string', description: 'Environment key; the default is used when omitted.' },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['text'],
+        properties: { text: { type: 'string' } },
+      },
+      render(_args, value) {
+        return [{ type: 'text', text: value?.text ?? '' }]
+      },
+    },
+    async execute(args, exec) {
+      const { key, env } = await runtime.findEnv(args)
+      const set = setOf(args.entity)
+      const signal = exec?.signal
+
+      if (args.action === 'create' || args.action === 'update') {
+        const values = assertValues(args.values)
+        await preflight(runtime, key)
+        const recordId = args.action === 'update' ? assertRecordKey(args.id) : undefined
+        if (args.action === 'update' && !recordId) {
+          throw new DvError('update 需要 id。', { code: 'bad-args' })
+        }
+        const confirmed = await runtime.confirm(ctx, exec, {
+          header: `${args.action === 'create' ? '创建' : '修改'} ${set}`,
+          question: `${args.action === 'create' ? '创建一条' : `修改 ${recordId}`} ${args.entity} 记录？`,
+          detail: `环境: ${key}（${env.url}）\n操作: ${args.action.toUpperCase()} ${set}${recordId ? `(${recordId})` : ''}\n值:\n${json(values)}`,
+          exec,
+        })
+        if (!confirmed) return textOut('已取消，未写入任何内容。')
+        const response = await runtime.gateway.request(key, env, {
+          method: args.action === 'create' ? 'POST' : 'PATCH',
+          path: recordId ? `${set}(${recordId})` : set,
+          body: values,
+          headers: args.action === 'create' ? { Prefer: 'return=representation' } : {},
+          capability: 'data.write',
+          signal,
+          tool: 'dv_write',
+        })
+        const createdId = response.data?.[`${String(args.entity).replace(/s$/i, '')}id`] ?? response.data?.accountid
+        return textOut(args.action === 'create'
+          ? `已创建：${set}${createdId ? `（${createdId}）` : ''}\n${json(response.data)}`
+          : `已更新：${set}(${recordId})`)
+      }
+
+      if (args.action === 'upsert') {
+        if (!args.id) throw new DvError('upsert 需要 id（GUID 或备用键）。', { code: 'bad-args' })
+        const values = assertValues(args.values)
+        await preflight(runtime, key)
+        const recordKey = assertRecordKey(args.id)
+        const confirmed = await runtime.confirm(ctx, exec, {
+          header: `Upsert ${set}`,
+          question: `按 ${recordKey} 写入 ${args.entity}：存在则更新，不存在则创建？`,
+          detail: `环境: ${key}（${env.url}）\n值:\n${json(values)}`,
+          exec,
+        })
+        if (!confirmed) return textOut('已取消，未写入任何内容。')
+        const patch = await runtime.gateway
+          .request(key, env, {
+            method: 'PATCH',
+            path: `${set}(${recordKey})`,
+            body: values,
+            headers: { 'If-Match': '*' },
+            capability: 'data.write',
+            signal,
+            tool: 'dv_write',
+          })
+          .then(() => ({ status: 'updated' }))
+          .catch(async (error) => {
+            if (!String(error?.message ?? '').includes('404')) throw error
+            await runtime.gateway.request(key, env, {
+              method: 'POST',
+              path: set,
+              body: values,
+              headers: { Prefer: 'return=representation' },
+              capability: 'data.write',
+              signal,
+              tool: 'dv_write',
+            })
+            return { status: 'created' }
+          })
+        return textOut(`已 ${patch.status}：${set}(${recordKey})`)
+      }
+
+      if (args.action === 'associate' || args.action === 'disassociate') {
+        if (!args.relationship || !args.targetEntity || !args.targetId) {
+          throw new DvError(`${args.action} 需要 relationship / targetEntity / targetId。`, { code: 'bad-args' })
+        }
+        const recordKey = assertRecordKey(args.id)
+        const targetSet = setOf(args.targetEntity)
+        const targetKey = assertRecordKey(args.targetId)
+        await preflight(runtime, key)
+        const confirmed = await runtime.confirm(ctx, exec, {
+          header: `${args.action === 'associate' ? '建立' : '解除'}关系`,
+          question: `${args.action === 'associate' ? '关联' : '解除关联'} ${set}(${recordKey}) 与 ${targetSet}(${targetKey})？`,
+          detail: `环境: ${key}（${env.url}）\n导航属性: ${args.relationship}`,
+          exec,
+        })
+        if (!confirmed) return textOut('已取消。')
+        const link = `${String(env.url).replace(/\/+$/, '')}/api/data/v9.2/${targetSet}(${targetKey})`
+        if (args.action === 'associate') {
+          await runtime.gateway.request(key, env, {
+            method: 'POST',
+            path: `${set}(${recordKey})/${args.relationship}/$ref`,
+            body: { '@odata.id': link },
+            capability: 'data.write',
+            signal,
+            tool: 'dv_write',
+          })
+        } else {
+          await runtime.gateway.request(key, env, {
+            method: 'DELETE',
+            path: `${set}(${recordKey})/${args.relationship}/$ref`,
+            query: { $id: link },
+            capability: 'data.write',
+            signal,
+            tool: 'dv_write',
+          })
+        }
+        return textOut(`已${args.action === 'associate' ? '关联' : '解除关联'} ${set}(${recordKey}) ↔ ${targetSet}(${targetKey})`)
+      }
+
+      if (args.action === 'plan-batch') {
+        if (!Array.isArray(args.records) || args.records.length === 0) {
+          throw new DvError('plan-batch 需要 records 数组。', { code: 'bad-args', hint: '最多 1000 条。' })
+        }
+        if (args.records.length > MAX_BATCH) {
+          throw new DvError(`批量上限 ${MAX_BATCH} 条，收到 ${args.records.length} 条。`, {
+            code: 'batch-too-large',
+            hint: '拆分批次，或改用数据迁移流程（dv_import / 数据导入）。',
+          })
+        }
+        await preflight(runtime, key)
+        const records = args.records.map((record, index) => ({
+          index,
+          ...(record.id ? { id: assertRecordKey(record.id) } : {}),
+          values: assertValues(record.values),
+        }))
+        const plan = await createPlan(runtime, {
+          kind: 'batch-write',
+          envKey: key,
+          envUrl: env.url,
+          payload: { set, entity: args.entity, records },
+        })
+        return textOut([
+          `计划 ${plan.id}：${records.length} 条记录写入 ${key}（${set}）。`,
+          `创建 ${records.filter((record) => !record.id).length} 条，更新 ${records.filter((record) => record.id).length} 条。`,
+          '尚未写入。用户确认后用 dv_write action=execute、planId 执行（10 分钟内有效）。',
+        ].join('\n'))
+      }
+
+      if (args.action === 'execute') {
+        if (!args.planId) throw new DvError('execute 需要 planId。', { code: 'bad-args' })
+        const plan = await loadPlan(runtime, args.planId)
+        assertPlanUsable(plan, { envKey: key, envUrl: env.url })
+        await preflight(runtime, key)
+        const records = plan.payload.records ?? []
+        const sample = records.slice(0, 3).map(summarizeRecord).join('\n')
+        const onError = args.onError === 'continue' ? 'continue' : 'abort'
+        const confirmed = await runtime.confirm(ctx, exec, {
+          header: `执行批量写入 ${plan.id}`,
+          question: `向 ${key}（${env.url}）的 ${plan.payload.set} 写入 ${records.length} 条记录？`,
+          detail: `创建 ${records.filter((record) => !record.id).length} 条，更新 ${records.filter((record) => record.id).length} 条。\n失败策略: ${onError === 'abort' ? '遇到失败立即停止' : '继续并记录失败'}。\n示例:\n${sample}`,
+          exec,
+        })
+        if (!confirmed) return textOut(`已取消执行 ${plan.id}，未写入任何内容。`)
+
+        const outcomes = []
+        let stopped = false
+        for (const record of records) {
+          if (stopped) {
+            outcomes.push({ index: record.index, action: record.id ? 'update' : 'create', status: 'skipped' })
+            continue
+          }
+          try {
+            if (record.id) {
+              await runtime.gateway.request(key, env, {
+                method: 'PATCH',
+                path: `${plan.payload.set}(${record.id})`,
+                body: record.values,
+                capability: 'data.write',
+                signal,
+                tool: 'dv_write',
+                planId: plan.id,
+              })
+              outcomes.push({ index: record.index, id: record.id, action: 'update', status: 'ok' })
+            } else {
+              const response = await runtime.gateway.request(key, env, {
+                method: 'POST',
+                path: plan.payload.set,
+                body: record.values,
+                headers: { Prefer: 'return=representation' },
+                capability: 'data.write',
+                signal,
+                tool: 'dv_write',
+                planId: plan.id,
+              })
+              outcomes.push({ index: record.index, id: response.data?.accountid, action: 'create', status: 'ok' })
+            }
+          } catch (error) {
+            outcomes.push({ index: record.index, action: record.id ? 'update' : 'create', status: 'failed', error: error?.message ?? String(error) })
+            if (onError === 'abort') stopped = true
+          }
+        }
+        const done = outcomes.filter((item) => item.status === 'ok').length
+        const failed = outcomes.filter((item) => item.status === 'failed').length
+        await finishPlan(runtime, plan, failed > 0 && onError === 'abort' ? 'failed' : 'done', { outcomes })
+        return textOut(`批量执行完成：成功 ${done}，失败 ${failed}。\n${table(outcomes, [
+          { key: 'index', label: '#' },
+          { key: 'action', label: '动作' },
+          { key: 'id', label: 'id' },
+          { key: 'status', label: '结果' },
+          { key: 'error', label: '错误' },
+        ])}`)
+      }
+
+      throw new DvError(`未知 action：${args.action}`, { code: 'bad-action', hint: `可用：${ACTIONS.join(', ')}。` })
+    },
+  })
+}

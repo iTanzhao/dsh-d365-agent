@@ -1,0 +1,77 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { resolveDataDir } from '../lib/config.js'
+import { Runtime } from '../lib/tool-runtime.js'
+import { assertCapability, effectiveCapabilities } from '../lib/policy.js'
+import { assertPlanUsable, createPlan, finishPlan, PLAN_TTL_MS } from '../lib/plans.js'
+import { classifyMessage, CAPABILITIES } from '../lib/capabilities.js'
+
+async function runtime() {
+  const dataDir = await mkdtemp(join(tmpdir(), 'd365-agent-test-'))
+  const instance = new Runtime({ dataDir, environments: { dev: { url: 'https://contoso-dev.crm5.dynamics.com' } } })
+  const config = await instance.cfg()
+  return { instance, config }
+}
+
+test('reads are granted by default, writes are not', async () => {
+  const { config } = await runtime()
+  const rows = effectiveCapabilities(config.policy, 'dev')
+  const read = rows.find((row) => row.id === 'data.read')
+  const write = rows.find((row) => row.id === 'data.write')
+  assert.equal(read.granted, true)
+  assert.equal(write.granted, false)
+})
+
+test('environment override grants one class per environment', async () => {
+  const { config } = await runtime()
+  assert.throws(() => assertCapability(config.policy, 'dev', 'data.write'), (error) => error.code === 'permission-denied')
+  config.policy.environments.dev = { 'data.write': true }
+  assert.doesNotThrow(() => assertCapability(config.policy, 'dev', 'data.write'))
+  assert.throws(() => assertCapability(config.policy, 'test', 'data.write'), (error) => error.code === 'permission-denied')
+})
+
+test('thirteen operation classes are defined', () => {
+  assert.equal(CAPABILITIES.length, 13)
+})
+
+test('unknown messages are refused, known ones are classified', () => {
+  assert.equal(classifyMessage('WhoAmI'), 'data.read')
+  assert.equal(classifyMessage('Create'), 'data.write')
+  assert.equal(classifyMessage('PublishAllXml'), 'solution.write')
+  assert.equal(classifyMessage('contoso_Approve'), undefined)
+})
+
+test('plans are bound to environment and expire', async () => {
+  const { instance: rt } = await runtime()
+  const plan = await createPlan(rt, { kind: 'metadata', envKey: 'dev', envUrl: 'https://contoso-dev.crm5.dynamics.com', payload: { ops: [] } })
+  assert.match(plan.id, /^plan-[a-z0-9]+-[a-f0-9]{8}$/)
+  assert.doesNotThrow(() => assertPlanUsable(plan, { envKey: 'dev', envUrl: 'https://contoso-dev.crm5.dynamics.com' }))
+  assert.throws(() => assertPlanUsable(plan, { envKey: 'dev', envUrl: 'https://other.crm5.dynamics.com' }), (error) => error.code === 'plan-invalid')
+  plan.expiresAt = new Date(Date.now() - 1000).toISOString()
+  assert.throws(() => assertPlanUsable(plan, { envKey: 'dev', envUrl: 'https://contoso-dev.crm5.dynamics.com' }), (error) => error.code === 'plan-invalid' && /过期/.test(error.message))
+  await finishPlan(rt, plan, { status: 'canceled' })
+  assert.equal(PLAN_TTL_MS, 10 * 60 * 1000)
+})
+
+test('the DSH profile directory is used only when it already holds data', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'dsh-profile-'))
+  const previousProfile = process.env.DSH_PROFILE_DIR
+  const previousHome = process.env.D365_AGENT_HOME
+  delete process.env.D365_AGENT_HOME
+  try {
+    process.env.DSH_PROFILE_DIR = profile
+    assert.ok(resolveDataDir({}).endsWith('.d365-agent'))
+    await mkdir(join(profile, 'd365-agent'), { recursive: true })
+    await writeFile(join(profile, 'd365-agent', 'config.json'), '{}')
+    assert.equal(resolveDataDir({}), join(profile, 'd365-agent'))
+    assert.equal(resolveDataDir({ dataDir: 'C:\\custom' }), 'C:\\custom')
+  } finally {
+    if (previousProfile === undefined) delete process.env.DSH_PROFILE_DIR
+    else process.env.DSH_PROFILE_DIR = previousProfile
+    if (previousHome !== undefined) process.env.D365_AGENT_HOME = previousHome
+  }
+})

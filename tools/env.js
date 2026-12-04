@@ -1,0 +1,291 @@
+/**
+ * `dv_env` — the environment registry and the permission matrix.
+ *
+ * Environments are keyed (dev / test / prod) and each carries its own
+ * credential references and its own capability grants. A secret passed to
+ * `save` is written to `secrets.json` (0600), never into `config.json`.
+ *
+ * `check` resolves the token and calls WhoAmI, then reads the organization,
+ * the application user and its roles: "connected" means a real request came
+ * back, not that the URL parses.
+ */
+import { CLOUDS, resolveEnvValue } from '../lib/auth.js'
+import { saveEnvironmentSecrets } from '../lib/config.js'
+import { CAPABILITY_BY_ID } from '../lib/capabilities.js'
+import { describeMatrix, setCapability } from '../lib/policy.js'
+import { DvError } from '../lib/errors.js'
+import { json, kv, table } from '../lib/format.js'
+import { textOut } from '../lib/tool-runtime.js'
+
+const ACTIONS = ['list', 'show', 'save', 'remove', 'check', 'permissions', 'set-permission']
+const CLOUD_NAMES = Object.keys(CLOUDS)
+
+function assertUrl(url) {
+  const text = String(url ?? '').trim().replace(/\/+$/, '')
+  if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}$/i.test(text)) {
+    throw new DvError(`无效环境地址：${url}`, { code: 'bad-url', hint: '形如 https://contoso-dev.crm5.dynamics.com。' })
+  }
+  if (!/dynamics/i.test(text)) {
+    throw new DvError(`环境地址不像 Dataverse 组织：${text}`, {
+      code: 'bad-url',
+      hint: '需要一个 *.dynamics.com（或中国云 *.dynamics.cn）的组织地址。',
+    })
+  }
+  return text
+}
+
+function normalizeExpiry(value) {
+  if (value === undefined || value === null || value === '') return undefined
+  const date = new Date(String(value))
+  if (Number.isNaN(date.getTime())) {
+    throw new DvError(`无法解析凭据到期日：${value}`, { code: 'bad-date', hint: '用 ISO 日期，例如 2027-01-31。' })
+  }
+  return date.toISOString()
+}
+
+async function describeEnv(runtime, config, key, env) {
+  const lines = [kv({
+    环境: key,
+    label: env.label,
+    url: env.url,
+    cloud: env.cloud ?? 'public',
+    默认: config.defaultEnvironment === key ? '是' : '',
+    凭据到期: env.credentialExpiresAt,
+  })]
+  const tenant = await resolveEnvValue(runtime, key, env, 'tenantId').catch(() => undefined)
+  const clientId = await resolveEnvValue(runtime, key, env, 'clientId').catch(() => undefined)
+  const secret = await resolveEnvValue(runtime, key, env, 'clientSecret').catch(() => undefined)
+  lines.push(`tenantId 来源: ${tenant?.source ?? '—'}`)
+  lines.push(`clientId: ${clientId?.value ? `${String(clientId.value).slice(0, 8)}…（${clientId.source}）` : '—'}`)
+  lines.push(`client secret: ${secret?.value ? `已配置（${secret.source}）` : '未配置'}`)
+  return lines.join('\n')
+}
+
+export function register(ctx, runtime) {
+  return ctx.tools.register({
+    name: 'dv_env',
+    description:
+      'Environment registry: list, show, save (register or update one environment), remove, check connectivity, '
+      + 'view the capability matrix, or grant/revoke one operation class for one environment. '
+      + 'Secrets are written to secrets.json, never to config.json. '
+      + 'Run `list` before answering whether an environment exists; use the dv_* tools for Dataverse work.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['action'],
+      properties: {
+        action: { type: 'string', enum: ACTIONS, description: 'What to do.' },
+        environment: { type: 'string', description: 'Environment key, such as dev.' },
+        url: { type: 'string', description: 'For save: https://<org>.crm5.dynamics.com (no /api/data).' },
+        label: { type: 'string', description: 'For save: display name.' },
+        cloud: { type: 'string', enum: CLOUD_NAMES, description: 'For save: cloud, default public.' },
+        tenantId: { type: 'string', description: 'For save: Entra tenant id.' },
+        clientId: { type: 'string', description: 'For save: application (client) id of the Dataverse app user.' },
+        clientSecret: { type: 'string', description: 'For save: write the secret into secrets.json (shown only as stored).' },
+        clearSecret: { type: 'boolean', description: 'For save: delete the stored secret.' },
+        tenantIdEnv: { type: 'string', description: 'For save: env var name that holds tenantId.' },
+        clientIdEnv: { type: 'string', description: 'For save: env var name that holds clientId.' },
+        clientSecretEnv: { type: 'string', description: 'For save: env var name that holds clientSecret.' },
+        credentialExpiresAt: { type: 'string', description: 'For save: ISO date when the client secret expires.' },
+        defaultEnvironment: { type: 'boolean', description: 'For save: also make this the default environment.' },
+        capability: { type: 'string', description: 'For set-permission: operation class id, such as data.write.' },
+        enabled: { type: 'boolean', description: 'For set-permission: grant (true) or revoke (false).' },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['text'],
+        properties: { text: { type: 'string' } },
+      },
+      render(_args, value) {
+        return [{ type: 'text', text: value?.text ?? '' }]
+      },
+    },
+    async execute(args, exec) {
+      const config = await runtime.cfg()
+
+      if (args.action === 'list') {
+        const keys = Object.keys(config.environments)
+        if (keys.length === 0) {
+          return textOut('还没有登记环境。用 dv_env save 添加一个（url + tenantId + clientId + clientSecret）。')
+        }
+        const rows = keys.map((key) => {
+          const env = config.environments[key]
+          return {
+            key,
+            label: env.label ?? '',
+            url: env.url ?? '(missing url)',
+            cloud: env.cloud ?? 'public',
+            default: config.defaultEnvironment === key ? '是' : '',
+            expires: env.credentialExpiresAt ?? '',
+          }
+        })
+        return textOut(`${table(rows, [
+          { key: 'key', label: 'key' },
+          { key: 'label', label: 'label' },
+          { key: 'url', label: 'url' },
+          { key: 'cloud', label: 'cloud' },
+          { key: 'default', label: '默认' },
+          { key: 'expires', label: '凭据到期' },
+        ])}\n\n默认环境: ${config.defaultEnvironment || '（未设置）'}`)
+      }
+
+      if (args.action === 'show') {
+        const { key, env } = await runtime.findEnv(args)
+        return textOut(await describeEnv(runtime, config, key, env))
+      }
+
+      if (args.action === 'save') {
+        if (!args.environment) {
+          throw new DvError('save 需要 environment。', { code: 'bad-args', hint: '至少提供 environment 与 url。' })
+        }
+        const key = String(args.environment).trim()
+        if (!/^[A-Za-z0-9._-]+$/.test(key)) {
+          throw new DvError(`环境 key 不能用：${key}`, { code: 'bad-key', hint: '用字母、数字、点、短横线。' })
+        }
+        const previous = config.environments[key] ?? {}
+        const nextEnv = {
+          ...previous,
+          ...(args.url ? { url: assertUrl(args.url) } : {}),
+          ...(args.label ? { label: String(args.label) } : { label: previous.label ?? key }),
+          ...(args.cloud ? { cloud: String(args.cloud) } : {}),
+          ...(args.tenantId !== undefined ? { tenantId: String(args.tenantId).trim() || undefined } : {}),
+          ...(args.clientId !== undefined ? { clientId: String(args.clientId).trim() || undefined } : {}),
+          ...(args.tenantIdEnv !== undefined ? { tenantIdEnv: String(args.tenantIdEnv).trim() || undefined } : {}),
+          ...(args.clientIdEnv !== undefined ? { clientIdEnv: String(args.clientIdEnv).trim() || undefined } : {}),
+          ...(args.clientSecretEnv !== undefined ? { clientSecretEnv: String(args.clientSecretEnv).trim() || undefined } : {}),
+          ...(args.credentialExpiresAt !== undefined ? { credentialExpiresAt: normalizeExpiry(args.credentialExpiresAt) } : {}),
+        }
+        if (!nextEnv.url) {
+          throw new DvError('save 需要 url。', { code: 'bad-args', hint: '形如 https://contoso-dev.crm5.dynamics.com。' })
+        }
+        if (args.cloud && !CLOUD_NAMES.includes(args.cloud)) {
+          throw new DvError(`未知云：${args.cloud}`, { code: 'unknown-cloud', hint: `可用：${CLOUD_NAMES.join(' / ')}。` })
+        }
+        const next = structuredClone(config)
+        next.environments[key] = nextEnv
+        if (args.defaultEnvironment || !next.defaultEnvironment) next.defaultEnvironment = key
+        await runtime.saveConfig(next)
+        if (args.clientSecret !== undefined || args.clearSecret) {
+          await saveEnvironmentSecrets(runtime.dataDir, key, {
+            clientSecret: args.clearSecret ? null : args.clientSecret,
+          })
+        }
+        return textOut(`已保存环境 ${key}。\n${await describeEnv(runtime, next, key, nextEnv)}\n凭据存放：${args.clientSecret ? 'secrets.json（0600）' : '未改动'}`)
+      }
+
+      if (args.action === 'remove') {
+        if (!args.environment) throw new DvError('remove 需要 environment。', { code: 'bad-args' })
+        const key = String(args.environment)
+        if (!config.environments[key]) throw new DvError(`环境 ${key} 不存在。`, { code: 'environment-not-configured' })
+        await runtime.confirm(ctx, exec, {
+          header: `移除环境 ${key}`,
+          question: `从本机环境列表删除 ${key}（${config.environments[key].url}）？不会影响云端组织。`,
+          detail: '只删除本机登记与它的政策覆盖；凭据文件中的密钥保留到你手动清理。',
+        })
+        const next = structuredClone(config)
+        delete next.environments[key]
+        if (next.defaultEnvironment === key) next.defaultEnvironment = Object.keys(next.environments)[0] ?? ''
+        await runtime.saveConfig(next)
+        return textOut(`已移除环境 ${key}。默认环境: ${next.defaultEnvironment || '（未设置）'}`)
+      }
+
+      if (args.action === 'check') {
+        const { key, env } = await runtime.findEnv(args)
+        const who = await runtime.gateway.request(key, env, {
+          path: 'WhoAmI',
+          capability: 'data.read',
+          tool: 'dv_env',
+        })
+        const userId = who.data?.UserId
+        const orgId = who.data?.OrganizationId
+        // WhoAmI is the only call that must succeed: it proves the credential and
+        // the URL. Everything below is cosmetic, so a 400/403 there degrades the
+        // summary instead of failing the connectivity test.
+        //
+        // The organization row is read WITHOUT $select on purpose: deployments
+        // disagree on which organization columns exist (`version`, `urlname`,
+        // `organizationstructure` are all rejected on some), and a missing column
+        // fails the whole query (0x80060888). The version comes from the
+        // RetrieveVersion function instead.
+        const settled = await Promise.allSettled([
+          runtime.gateway.request(key, env, {
+            path: 'organizations',
+            query: { $top: 1 },
+            capability: 'data.read',
+            tool: 'dv_env',
+          }),
+          runtime.gateway.request(key, env, {
+            path: `systemusers(${userId})`,
+            query: { $select: 'fullname,domainname,isdisabled' },
+            capability: 'data.read',
+            tool: 'dv_env',
+          }),
+          runtime.gateway.request(key, env, {
+            path: `systemusers(${userId})/systemuserroles_association`,
+            query: { $select: 'name' },
+            capability: 'data.read',
+            tool: 'dv_env',
+          }),
+          runtime.gateway.request(key, env, {
+            path: 'RetrieveVersion',
+            capability: 'data.read',
+            tool: 'dv_env',
+          }),
+        ])
+        const value = (result) => (result.status === 'fulfilled' ? result.value.data : undefined)
+        const org = value(settled[0])?.value?.[0]
+        const user = value(settled[1])
+        const roles = value(settled[2])
+        const version = value(settled[3])?.Version
+        const roleNames = (roles?.value ?? []).map((role) => role.name).join(', ')
+        const missing = settled.filter((result) => result.status === 'rejected').length
+        return textOut(`连接成功：${key}\n${kv({
+          组织: org?.name ?? `（组织 id ${orgId}）`,
+          版本: version ?? '',
+          应用用户: `${user?.fullname ?? ''} <${user?.domainname ?? ''}>`,
+          用户禁用: user?.isdisabled,
+          角色: roleNames || '（无角色）',
+        })}${missing ? `\n注意：${missing} 个详情查询失败（凭据与地址没问题），多为应用用户缺读取权限。` : ''}`)
+      }
+
+      if (args.action === 'permissions') {
+        const { key } = await runtime.findEnv(args)
+        const rows = describeMatrix(config.policy, key)
+        return textOut(`环境 ${key} 的权限矩阵：\n${table(rows, [
+          { key: 'group', label: '分组' },
+          { key: 'class', label: '操作类' },
+          { key: 'label', label: '含义' },
+          { key: 'granted', label: '已开启' },
+          { key: 'source', label: '来源' },
+        ])}\n\n来源 default 表示内置默认值；override 表示按环境改过。`)
+      }
+
+      if (args.action === 'set-permission') {
+        const { key } = await runtime.findEnv(args)
+        if (!args.capability || !CAPABILITY_BY_ID.has(args.capability)) {
+          throw new DvError(`未知操作类：${args.capability ?? '（缺失）'}`, {
+            code: 'unknown-capability',
+            hint: `可用：${[...CAPABILITY_BY_ID.keys()].join(', ')}。`,
+          })
+        }
+        const capability = CAPABILITY_BY_ID.get(args.capability)
+        const enabled = args.enabled === true
+        await runtime.confirm(ctx, exec, {
+          header: `${enabled ? '开启' : '关闭'} ${key} 的「${capability.label}」`,
+          question: `${enabled ? '允许' : '禁止'}该环境执行「${capability.label}」类操作（${args.capability}）？`,
+          detail: '这是本机策略，改动立即生效并写入 config.json；不改变云端应用用户的角色。',
+        })
+        const policy = setCapability(config.policy, key, args.capability, enabled)
+        const next = structuredClone(config)
+        next.policy = policy
+        await runtime.saveConfig(next)
+        return textOut(`已${enabled ? '开启' : '关闭'} ${key} 的 ${args.capability}。\n${json(describeMatrix(policy, key))}`)
+      }
+
+      throw new DvError(`未知 action：${args.action}`, { code: 'bad-action', hint: `可用：${ACTIONS.join(', ')}。` })
+    },
+  })
+}

@@ -1,0 +1,180 @@
+/**
+ * `dv_metadata_read` — the structure queries.
+ *
+ * One tool, a fixed resource catalogue: tables, columns, forms, views, option
+ * sets, relationships, keys, custom APIs, sitemaps. Reads use `metadata.read`
+ * (granted by default); the catalogue is fixed so a query cannot be turned
+ * into arbitrary URL construction.
+ */
+import { DvError } from '../lib/errors.js'
+import { assertEntityName, json } from '../lib/format.js'
+import { textOut } from '../lib/tool-runtime.js'
+
+const RESOURCES = ['entities', 'attributes', 'forms', 'views', 'option_sets', 'relationships', 'keys', 'custom_apis', 'sitemaps']
+
+function labelOf(value) {
+  const labels = value?.LocalizedLabels ?? []
+  const preferred = labels.find((item) => item.LanguageCode === 1033) ?? labels[0]
+  return preferred?.Label
+}
+
+function escape(value) {
+  return String(value).replace(/'/g, "''")
+}
+
+export function register(ctx, runtime) {
+  return ctx.tools.register({
+    name: 'dv_metadata_read',
+    description:
+      'Read table structure: entities, attributes (with cast for type-specific properties), forms, views, option sets, '
+      + 'relationships, keys, custom APIs, sitemaps. Needs `metadata.read` (default on). '
+      + 'Use it before any metadata write and before guessing a column name.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['resource'],
+      properties: {
+        resource: { type: 'string', enum: RESOURCES, description: 'What to read.' },
+        entity: { type: 'string', description: 'Table logical name; required for attributes/forms/views/relationships/keys.' },
+        name: { type: 'string', description: 'Exact logical name for entities / option_sets / one attribute.' },
+        attribute: { type: 'string', description: 'For option_sets: the picklist/choice column.' },
+        cast: { type: 'string', description: 'For attributes: derived metadata, e.g. PicklistAttributeMetadata.' },
+        filter: { type: 'string', description: 'OData $filter, e.g. "IsCustomEntity eq true".' },
+        select: { type: 'string', description: 'Comma-separated properties; defaults per resource.' },
+        top: { type: 'integer', description: 'Row cap (default 200).' },
+        environment: { type: 'string', description: 'Environment key; the default is used when omitted.' },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['text'],
+        properties: { text: { type: 'string' } },
+      },
+      render(_args, value) {
+        return [{ type: 'text', text: value?.text ?? '' }]
+      },
+    },
+    async execute(args, exec) {
+      const { key, env } = await runtime.findEnv(args)
+      const top = Math.min(Number(args.top ?? 200) || 200, 1000)
+      const signal = exec?.signal
+      const page = (path, query, capability = 'metadata.read') => runtime.gateway.getAll(key, env, path, {
+        query: { ...query, $top: String(top) },
+        maxRecords: top,
+        capability,
+        signal,
+        tool: 'dv_metadata_read',
+      })
+
+      if (args.resource === 'entities') {
+        const filter = args.name
+          ? `LogicalName eq '${escape(args.name)}'`
+          : args.filter
+        const { value, truncated } = await page('EntityDefinitions', {
+          $select: args.select ?? 'LogicalName,SchemaName,EntitySetName,IsCustomEntity,IsManaged',
+          ...(filter ? { $filter: filter } : {}),
+          $orderby: 'LogicalName',
+        })
+        return textOut(`${value.length} 张表${truncated ? '（已截断）' : ''}\n${json(value.map((row) => ({ ...row })))}`)
+      }
+
+      if (!args.entity) {
+        throw new DvError(`resource=${args.resource} 需要 entity。`, { code: 'bad-args' })
+      }
+      const entity = assertEntityName(args.entity)
+
+      if (args.resource === 'attributes') {
+        if (args.name) {
+          const cast = args.cast ? `/Microsoft.Dynamics.CRM.${args.cast}` : ''
+          const response = await runtime.gateway.request(key, env, {
+            path: `EntityDefinitions(LogicalName='${escape(entity)}')/Attributes(LogicalName='${escape(args.name)}')${cast}`,
+            query: args.cast ? undefined : { $select: 'LogicalName,SchemaName,AttributeType,IsCustomAttribute,RequiredLevel' },
+            capability: 'metadata.read',
+            signal,
+            tool: 'dv_metadata_read',
+          })
+          return textOut(json(response.data))
+        }
+        const { value, truncated } = await page(`EntityDefinitions(LogicalName='${escape(entity)}')/Attributes`, {
+          $select: args.select ?? 'LogicalName,SchemaName,AttributeType,IsCustomAttribute,RequiredLevel',
+          ...(args.filter ? { $filter: args.filter } : {}),
+          $orderby: 'LogicalName',
+        })
+        return textOut(`${value.length} 个列${truncated ? '（已截断）' : ''}\n${json(value.map((row) => ({ ...row, display: labelOf(row.DisplayName) })))}`)
+      }
+
+      if (args.resource === 'forms') {
+        const { value, truncated } = await page('systemforms', {
+          $select: args.select ?? 'name,type,objecttypecode,formactivationstate',
+          $filter: `objecttypecode eq '${escape(entity)}'`,
+        })
+        return textOut(`${value.length} 个窗体${truncated ? '（已截断）' : ''}\n${json(value)}`)
+      }
+
+      if (args.resource === 'views') {
+        const { value, truncated } = await page('savedqueries', {
+          $select: args.select ?? 'name,querytype,returnedtypecode,isdefault',
+          $filter: `returnedtypecode eq '${escape(entity)}'`,
+        })
+        return textOut(`${value.length} 个视图${truncated ? '（已截断）' : ''}\n${json(value)}`)
+      }
+
+      if (args.resource === 'option_sets') {
+        if (args.name) {
+          const response = await runtime.gateway.request(key, env, {
+            path: 'GlobalOptionSetDefinitions',
+            query: { $filter: `Name eq '${escape(args.name)}'` },
+            capability: 'metadata.read',
+            signal,
+            tool: 'dv_metadata_read',
+          })
+          return textOut(json(response.data?.value ?? response.data))
+        }
+        if (!args.attribute) {
+          throw new DvError('option_sets 需要 name（全局选项集）或 entity+attribute（本地选项集）。', { code: 'bad-args' })
+        }
+        const response = await runtime.gateway.request(key, env, {
+          path: `EntityDefinitions(LogicalName='${escape(entity)}')/Attributes(LogicalName='${escape(args.attribute)}')/Microsoft.Dynamics.CRM.PicklistAttributeMetadata`,
+          query: { $select: 'LogicalName,OptionSet' },
+          capability: 'metadata.read',
+          signal,
+          tool: 'dv_metadata_read',
+        })
+        return textOut(json(response.data))
+      }
+
+      if (args.resource === 'relationships') {
+        const [oneToMany, manyToMany] = await Promise.all([
+          page(`EntityDefinitions(LogicalName='${escape(entity)}')/OneToManyRelationships`, {}),
+          page(`EntityDefinitions(LogicalName='${escape(entity)}')/ManyToManyRelationships`, {}),
+        ])
+        return textOut(`一对多 ${oneToMany.value.length} 条，多对多 ${manyToMany.value.length} 条\n${json({
+          oneToMany: oneToMany.value.map((row) => ({ schema: row.SchemaName, target: row.ReferencingEntity, cascade: row.CascadeConfiguration })),
+          manyToMany: manyToMany.value.map((row) => ({ schema: row.SchemaName })),
+        })}`)
+      }
+
+      if (args.resource === 'keys') {
+        const { value } = await page(`EntityDefinitions(LogicalName='${escape(entity)}')/Keys`, {})
+        return textOut(json(value.map((row) => ({ schema: row.SchemaName, keyAttributes: row.KeyAttributes }))))
+      }
+
+      if (args.resource === 'custom_apis') {
+        const { value, truncated } = await page('customapis', {
+          $select: 'uniquename,name,displayname,bindingtype,isfunction,allowedsteptype',
+          ...(args.filter ? { $filter: args.filter } : {}),
+        })
+        return textOut(`${value.length} 个自定义 API${truncated ? '（已截断）' : ''}\n${json(value)}`)
+      }
+
+      if (args.resource === 'sitemaps') {
+        const { value } = await page('msdyn_sitemaps', {})
+        return textOut(`${value.length} 个站点地图\n${json(value)}`)
+      }
+
+      throw new DvError(`未知 resource：${args.resource}`, { code: 'bad-resource', hint: `可用：${RESOURCES.join(', ')}。` })
+    },
+  })
+}

@@ -1,0 +1,831 @@
+/**
+ * Settings page: D365 Agent.
+ *
+ * One section in the Web UI's Settings page, four tabs:
+ *   Environments  register, edit, test and remove environments; secrets are
+ *                 write-only (the page learns only that one is configured)
+ *   Permissions   the operation-class matrix per environment
+ *   Plans         plans the agent prepared; they expire in 10 minutes
+ *   Audit         the tail of the local audit log
+ *
+ * Data comes from the authenticated `/api/d365-agent/*` routes, which read and
+ * write the same files the `dv_*` tools use — the page and the agent never
+ * disagree about what is configured.
+ *
+ * Language follows DSH: the `locale` service when it is up, `<html lang>` and
+ * the browser language before that. Strings live in DICT below; the section
+ * label is a thunk, so the settings nav row re-reads it on every projection.
+ */
+window.__ModuleLoader__.load({
+  id: 'dsh-d365-agent',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const { useState, useEffect, useCallback } = React
+
+    const BASE = '/api/d365-agent'
+    const WRITE = { 'content-type': 'application/json', 'x-d365-agent-write': '1' }
+
+    const T = {
+      text: 'var(--dsw-alias-text-primary, #1f2329)',
+      muted: 'var(--dsw-alias-text-secondary, #646a73)',
+      faint: 'var(--dsw-alias-text-tertiary, #8f959e)',
+      border: 'var(--dsw-alias-border-weak, rgba(0, 0, 0, 0.12))',
+      surface: 'var(--dsw-alias-bg-page, transparent)',
+      raised: 'var(--dsw-alias-bg-elevated, #ffffff)',
+      accent: 'var(--dsw-alias-brand-primary, #3370ff)',
+      danger: 'var(--dsw-alias-danger, #d83931)',
+    }
+
+    /** ---- Language ------------------------------------------------------- */
+
+    const DICT = {
+      en: {
+        'section.title': 'D365 Agent',
+        'section.desc': 'The only door to environments and permissions: register Dataverse environments, test the connection, grant operation classes per environment. The dv_* tools in chat read and write the same configuration.',
+        'tab.env': 'Environments',
+        'tab.permissions': 'Permissions',
+        'tab.plans': 'Pending plans',
+        'tab.audit': 'Audit',
+        'loading': 'Loading…',
+        'error.http': 'Request failed (HTTP {status})',
+        'form.new': 'Add environment',
+        'form.edit': 'Edit environment {key}',
+        'field.key': 'key (dev / test / prod)',
+        'field.label': 'Display name',
+        'field.url': 'Environment URL (without /api/data)',
+        'field.cloud': 'Cloud',
+        'field.tenantId': 'tenantId (Entra tenant)',
+        'field.clientId': 'clientId (app registration / application user)',
+        'field.secret': 'Client secret',
+        'field.secretExpiry': 'Secret expiry (reminder only, optional)',
+        'field.tenantIdEnv': 'tenantIdEnv',
+        'field.clientIdEnv': 'clientIdEnv',
+        'field.clientSecretEnv': 'clientSecretEnv',
+        'secret.configured': 'Configured (source: {source})',
+        'secret.notConfigured': 'Not configured',
+        'secret.placeholderSaved': 'Saved; leave empty to keep',
+        'secret.placeholderNew': 'Enter a value to save into secrets.json',
+        'secret.hint': 'The secret is written to secrets.json on this machine (0600); the page never echoes it back.',
+        'makeDefault': 'Set as default environment',
+        'clearSecret': 'Remove the saved secret',
+        'advanced': 'Advanced: use environment variables',
+        'save': 'Save',
+        'saving': 'Saving…',
+        'cancel': 'Cancel',
+        'env.empty': 'No environments yet. Use "Add environment" and fill url + tenantId + clientId + client secret.',
+        'env.add': 'Add environment',
+        'env.secretsFile': 'Secrets file: {path}',
+        'env.removeConfirm': 'Remove environment {key} from this machine? The cloud organization is not touched.',
+        'env.test': 'Test connection',
+        'env.testing': 'Testing…',
+        'env.edit': 'Edit',
+        'env.delete': 'Delete',
+        'env.connected': 'Connected: {key}',
+        'env.organization': 'Organization: {value}',
+        'env.version': 'Version: {value}',
+        'env.runningAs': 'Running as: {value}',
+        'env.appUser': 'Application user: {value}',
+        'env.disabled': ' (disabled)',
+        'env.roles': 'Roles: {value}',
+        'env.noRoles': '(no roles)',
+        'head.key': 'key',
+        'head.label': 'Display name',
+        'head.url': 'URL',
+        'head.cloud': 'Cloud',
+        'head.default': 'Default',
+        'head.secret': 'Secret',
+        'head.expires': 'Expires',
+        'head.actions': 'Actions',
+        'yes': 'yes',
+        'perm.env': 'Environment',
+        'perm.empty': 'Register an environment first, then grant operation classes per environment.',
+        'perm.desc': 'Permissions apply per environment and save immediately. Reads are on by default, writes off; switches only affect local tools, not cloud roles.',
+        'group.data': 'Data',
+        'group.metadata': 'Metadata',
+        'group.solution': 'Solution',
+        'group.security': 'Security',
+        'group.message': 'Platform messages',
+        'group.ops': 'Ops',
+        'cap.data.read': 'Read business data',
+        'cap.data.write': 'Create, update and upsert records',
+        'cap.data.delete': 'Delete records (cascade follows the relationship)',
+        'cap.data.access': 'Share, assign and revoke record access',
+        'cap.metadata.read': 'Read tables, forms and views',
+        'cap.metadata.write': 'Change tables, forms and views',
+        'cap.webresource.write': 'Create or change web resources (executable code)',
+        'cap.solution.write': 'Solutions, components and publishing (shortest rollback)',
+        'cap.security.write': 'Roles, teams and membership (changes the permission boundary)',
+        'cap.message.invoke': 'Invoke write-class platform messages',
+        'cap.ops.read': 'Read async jobs and diagnostics',
+        'cap.ops.write': 'Control jobs (cancel, delete)',
+        'cap.data.migrate': 'Write records across environments',
+        'plans.head.plan': 'Plan',
+        'plans.head.kind': 'Kind',
+        'plans.head.env': 'Environment',
+        'plans.head.summary': 'Summary',
+        'plans.head.created': 'Created',
+        'plans.head.expires': 'Expires',
+        'plans.head.actions': 'Actions',
+        'plans.desc': 'Plans are produced by the write tools in chat; each runs once, is bound to its environment, and expires after 10 minutes. This page lists and cancels them only — executing happens in chat, where the confirmation card explains the change.',
+        'plans.empty': 'No pending plans. Plans appear when a write is drafted; they stay valid for 10 minutes.',
+        'plans.cancel': 'Cancel',
+        'audit.desc': 'Audit is local only: who, which environment, which operation class, and the outcome. An administrator can change the cloud without this machine, so it is a trail, not a boundary.',
+        'audit.empty': 'No audit entries yet. Every Dataverse request and configuration change appends one line.',
+      },
+      zh: {
+        'section.title': 'D365 Agent',
+        'section.desc': '环境与权限的唯一入口：登记 Dataverse 环境、测试连接、按环境勾选操作类。对话里的 dv_* 工具读写同一份配置。',
+        'tab.env': '环境',
+        'tab.permissions': '权限',
+        'tab.plans': '待执行计划',
+        'tab.audit': '审计',
+        'loading': '加载中…',
+        'error.http': '请求失败（HTTP {status}）',
+        'form.new': '新增环境',
+        'form.edit': '编辑环境 {key}',
+        'field.key': 'key（dev / test / prod）',
+        'field.label': '显示名',
+        'field.url': '环境地址（不带 /api/data）',
+        'field.cloud': '云',
+        'field.tenantId': 'tenantId（Entra 租户）',
+        'field.clientId': 'clientId（应用注册 / 应用用户）',
+        'field.secret': '客户端密钥',
+        'field.secretExpiry': '密钥到期日（提醒用，可不填）',
+        'field.tenantIdEnv': 'tenantIdEnv',
+        'field.clientIdEnv': 'clientIdEnv',
+        'field.clientSecretEnv': 'clientSecretEnv',
+        'secret.configured': '已配置（来源：{source}）',
+        'secret.notConfigured': '未配置',
+        'secret.placeholderSaved': '已保存，留空则不修改',
+        'secret.placeholderNew': '输入后保存到 secrets.json',
+        'secret.hint': '密钥只写入本机 secrets.json（0600），页面不再回显。',
+        'makeDefault': '设为默认环境',
+        'clearSecret': '删除已保存的密钥',
+        'advanced': '高级：改用环境变量',
+        'save': '保存',
+        'saving': '保存中…',
+        'cancel': '取消',
+        'env.empty': '还没有登记环境。点「新增环境」填 url + tenantId + clientId + 客户端密钥。',
+        'env.add': '新增环境',
+        'env.secretsFile': '凭据文件：{path}',
+        'env.removeConfirm': '从本机删除环境 {key}？不会影响云端组织。',
+        'env.test': '测试连接',
+        'env.testing': '测试中…',
+        'env.edit': '编辑',
+        'env.delete': '删除',
+        'env.connected': '连接成功：{key}',
+        'env.organization': '组织：{value}',
+        'env.version': '版本：{value}',
+        'env.runningAs': '运行身份：{value}',
+        'env.appUser': '应用用户：{value}',
+        'env.disabled': '（已禁用）',
+        'env.roles': '角色：{value}',
+        'env.noRoles': '（无角色）',
+        'head.key': 'key',
+        'head.label': '显示名',
+        'head.url': '地址',
+        'head.cloud': '云',
+        'head.default': '默认',
+        'head.secret': '密钥',
+        'head.expires': '到期',
+        'head.actions': '操作',
+        'yes': '是',
+        'perm.env': '环境',
+        'perm.empty': '先登记环境，再按环境勾选操作类。',
+        'perm.desc': '权限按环境生效、立即保存。读类默认开启，写类默认关闭；关闭只影响本机工具，不改变云端角色。',
+        'group.data': '数据',
+        'group.metadata': '元数据',
+        'group.solution': '解决方案',
+        'group.security': '安全',
+        'group.message': '平台消息',
+        'group.ops': '运维',
+        'cap.data.read': '读取业务数据',
+        'cap.data.write': '新增、修改、Upsert 记录',
+        'cap.data.delete': '删除记录（级联按关系设置）',
+        'cap.data.access': '分享、分配、收回记录访问',
+        'cap.metadata.read': '查看表结构、窗体、视图',
+        'cap.metadata.write': '修改表结构、窗体、视图',
+        'cap.webresource.write': '新增或修改 Web 资源（可执行代码）',
+        'cap.solution.write': '解决方案、组件与发布（回退路径最短）',
+        'cap.security.write': '角色、团队与成员（影响权限边界）',
+        'cap.message.invoke': '调用写类平台消息',
+        'cap.ops.read': '查看异步作业与诊断',
+        'cap.ops.write': '作业控制（取消、删除）',
+        'cap.data.migrate': '跨环境写入记录',
+        'plans.head.plan': '计划',
+        'plans.head.kind': '类型',
+        'plans.head.env': '环境',
+        'plans.head.summary': '内容',
+        'plans.head.created': '创建',
+        'plans.head.expires': '过期',
+        'plans.head.actions': '操作',
+        'plans.desc': '计划由对话里的写工具生成，只能执行一次、绑定环境并在 10 分钟后过期。这里只展示与作废；执行请在对话里完成，确认卡会说明将要发生的改动。',
+        'plans.empty': '没有待执行的计划。写下操作时才会生成计划，10 分钟内有效。',
+        'plans.cancel': '作废',
+        'audit.desc': '审计只记本机：谁、哪个环境、哪类操作、结果。管理员能绕过本机策略直接改云端，所以它是留痕工具，不是安全边界。',
+        'audit.empty': '还没有审计记录。每次 Dataverse 请求与配置变更都会记一行。',
+      },
+    }
+
+    /** Operation classes come back from the Host with Chinese labels; the page
+     *  re-labels them from `cap.*`, and falls back to the Host copy. */
+    const CAP_IDS = [
+      'data.read', 'data.write', 'data.delete', 'data.access',
+      'metadata.read', 'metadata.write', 'webresource.write',
+      'solution.write', 'security.write', 'message.invoke',
+      'ops.read', 'ops.write', 'data.migrate',
+    ]
+    const GROUP_IDS = ['data', 'metadata', 'solution', 'security', 'message', 'ops']
+
+    let activeLocale = 'en'
+    let localeService = null
+    const localeListeners = new Set()
+
+    function localeFrom(id) {
+      return String(id ?? '').toLowerCase().startsWith('zh') ? 'zh' : 'en'
+    }
+
+    function activeIdOf(locale) {
+      try {
+        const snapshot = locale?.getLocale?.() ?? locale?.getSnapshot?.()
+        return snapshot?.active
+      } catch {
+        return undefined
+      }
+    }
+
+    /** `<html lang>` is set by the settings shell before any plugin renders. */
+    function documentLocale() {
+      try {
+        const lang = String(document?.documentElement?.lang ?? '').trim()
+        if (lang) return localeFrom(lang)
+        const browser = String(navigator?.language ?? '').trim()
+        if (browser) return localeFrom(browser)
+      } catch {
+        // Non-browser harness: keep the stored value.
+      }
+      return activeLocale
+    }
+
+    activeLocale = documentLocale()
+
+    function notifyLocale() {
+      for (const listener of [...localeListeners]) {
+        try {
+          listener()
+        } catch {
+          // One crashed panel must not stop the others.
+        }
+      }
+    }
+
+    /** Read the live locale on every call: the page must follow DSH. */
+    function currentLocale() {
+      const live = activeIdOf(localeService)
+      if (live) return localeFrom(live)
+      return documentLocale()
+    }
+
+    function t(key, params) {
+      const dict = DICT[currentLocale()] ?? DICT.en
+      const text = dict[key] ?? DICT.en[key] ?? key
+      if (!params) return text
+      return String(text).replace(/\{(\w+)\}/g, (match, name) => (params[name] ?? match))
+    }
+
+    /** Re-render a panel when the locale service arrives or the language flips. */
+    function useLocaleRevision() {
+      const [, setRevision] = useState(0)
+      useEffect(() => {
+        const listener = () => setRevision((value) => value + 1)
+        localeListeners.add(listener)
+        return () => {
+          localeListeners.delete(listener)
+        }
+      }, [])
+    }
+
+    /** ---- Plumbing ------------------------------------------------------- */
+
+    async function api(method, path, body) {
+      const response = await fetch(`${BASE}${path}`, {
+        method,
+        headers: method === 'GET' ? {} : WRITE,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        const message = data.error ?? t('error.http', { status: response.status })
+        throw new Error(data.hint ? `${message} ${data.hint}` : message)
+      }
+      return data
+    }
+
+    const S = {
+      page: { display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '13px', color: T.text, padding: '4px 0' },
+      desc: { color: T.muted, lineHeight: 1.6, margin: 0 },
+      banner: {
+        border: `1px solid ${T.border}`, borderRadius: '8px', padding: '8px 12px',
+        background: 'var(--dsw-alias-bg-elevated, rgba(0,0,0,0.03))', color: T.danger, whiteSpace: 'pre-wrap',
+      },
+      tabs: { display: 'flex', gap: '4px', borderBottom: `1px solid ${T.border}`, flexWrap: 'wrap' },
+      tab: (active) => ({
+        padding: '6px 12px', cursor: 'pointer', border: 'none', background: 'none',
+        color: active ? T.accent : T.muted, borderBottom: active ? `2px solid ${T.accent}` : '2px solid transparent',
+        fontSize: '13px', fontWeight: active ? 600 : 400,
+      }),
+      table: { width: '100%', borderCollapse: 'collapse', fontSize: '13px' },
+      tableWrap: { overflowX: 'auto' },
+      th: { textAlign: 'left', padding: '6px 8px', color: T.muted, fontWeight: 500, borderBottom: `1px solid ${T.border}` },
+      td: { padding: '6px 8px', borderBottom: `1px solid ${T.border}`, verticalAlign: 'middle' },
+      tdUrl: { maxWidth: '320px', wordBreak: 'break-all' },
+      tdAction: { padding: '4px 8px', borderBottom: `1px solid ${T.border}`, verticalAlign: 'middle', whiteSpace: 'nowrap', textAlign: 'right', width: '1%' },
+      iconBtn: (kind) => ({
+        padding: '2px 7px', borderRadius: '6px', cursor: 'pointer', fontSize: '14px', lineHeight: 1.3,
+        border: kind === 'primary' ? 'none' : `1px solid ${T.border}`,
+        background: 'transparent', color: kind === 'danger' ? T.danger : T.text,
+      }),
+      input: {
+        boxSizing: 'border-box', width: '100%', padding: '5px 8px', borderRadius: '6px',
+        border: `1px solid ${T.border}`, background: 'var(--dsw-alias-bg-elevated, transparent)',
+        color: T.text, fontSize: '13px',
+      },
+      btn: (kind) => ({
+        padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', fontSize: '12px',
+        border: kind === 'primary' ? 'none' : `1px solid ${T.border}`,
+        background: kind === 'primary' ? T.accent : 'transparent',
+        color: kind === 'primary' ? '#fff' : kind === 'danger' ? T.danger : T.text,
+      }),
+      row: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' },
+      grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '8px 12px' },
+      label: { display: 'flex', flexDirection: 'column', gap: '3px', color: T.muted, fontSize: '12px' },
+      hint: { color: T.faint, fontSize: '12px' },
+      pre: { margin: 0, fontFamily: 'monospace', fontSize: '12px', whiteSpace: 'pre-wrap', color: T.muted, maxHeight: '380px', overflow: 'auto' },
+      card: { border: `1px solid ${T.border}`, borderRadius: '8px', padding: '10px 12px', background: 'var(--dsw-alias-bg-elevated, transparent)' },
+    }
+
+    function Banner({ error }) {
+      if (!error) return null
+      return h('div', { style: S.banner }, error)
+    }
+
+    function Field({ label, children, hint }) {
+      return h('label', { style: S.label }, label, children, hint ? h('span', { style: S.hint }, hint) : null)
+    }
+
+    function TextInput(props) {
+      return h('input', { ...props, style: S.input })
+    }
+
+    function Select({ value, onChange, options }) {
+      return h('select', { value, onChange, style: S.input },
+        options.map((option) => h('option', { key: option.value, value: option.value }, option.label)))
+    }
+
+    function Table({ head, children }) {
+      return h('div', { style: S.tableWrap },
+        h('table', { style: S.table },
+          h('thead', null, h('tr', null, head.map((cell) => h('th', { key: cell, style: S.th }, cell)))),
+          h('tbody', null, children)))
+    }
+
+    function groupLabel(name) {
+      const index = GROUP_IDS.findIndex((id) => name === DICT.en[`group.${id}`] || name === DICT.zh[`group.${id}`])
+      return index === -1 ? name : t(`group.${GROUP_IDS[index]}`)
+    }
+
+    function capLabel(item) {
+      const key = `cap.${item.id}`
+      return DICT.en[key] || DICT.zh[key] ? t(key) : item.label
+    }
+
+    /** ---- Environments ---------------------------------------------------- */
+
+    function EnvironmentForm({ config, initial, onDone, onError }) {
+      useLocaleRevision()
+      const [form, setForm] = useState(() => ({
+        key: initial?.key ?? '',
+        label: initial?.label ?? '',
+        url: initial?.url ?? '',
+        cloud: initial?.cloud ?? 'public',
+        tenantId: initial?.tenantId ?? '',
+        clientId: initial?.clientId ?? '',
+        tenantIdEnv: initial?.tenantIdEnv ?? '',
+        clientIdEnv: initial?.clientIdEnv ?? '',
+        clientSecretEnv: initial?.clientSecretEnv ?? '',
+        credentialExpiresAt: initial?.credentialExpiresAt ? String(initial.credentialExpiresAt).slice(0, 10) : '',
+      }))
+      const [secret, setSecret] = useState('')
+      const [clearSecret, setClearSecret] = useState(false)
+      const [makeDefault, setMakeDefault] = useState(false)
+      const [busy, setBusy] = useState(false)
+      const editing = Boolean(initial)
+
+      const set = (patch) => setForm((previous) => ({ ...previous, ...patch }))
+
+      const submit = async () => {
+        setBusy(true)
+        onError(null)
+        try {
+          const body = {
+            action: 'save',
+            environment: { ...form, key: form.key.trim() },
+            defaultEnvironment: makeDefault,
+            clearSecret,
+          }
+          if (secret !== '') body.clientSecret = secret
+          const data = await api('POST', '/config', body)
+          onDone(data.config)
+        } catch (error) {
+          onError(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const secretHint = initial?.secretConfigured
+        ? t('secret.configured', { source: initial.secretSource })
+        : t('secret.notConfigured')
+      const secretPlaceholder = initial?.secretConfigured
+        ? t('secret.placeholderSaved')
+        : t('secret.placeholderNew')
+
+      return h('div', { style: { ...S.card, display: 'flex', flexDirection: 'column', gap: '10px' } },
+        h('div', { style: { fontWeight: 600 } }, editing ? t('form.edit', { key: initial.key }) : t('form.new')),
+        h('div', { style: S.grid },
+          h(Field, { label: t('field.key') },
+            h(TextInput, { value: form.key, disabled: editing, placeholder: 'dev', onChange: (e) => set({ key: e.target.value }) })),
+          h(Field, { label: t('field.label') },
+            h(TextInput, { value: form.label, placeholder: currentLocale() === 'zh' ? '开发环境' : 'Development', onChange: (e) => set({ label: e.target.value }) })),
+          h(Field, { label: t('field.url') },
+            h(TextInput, { value: form.url, placeholder: 'https://contoso-dev.crm5.dynamics.com', onChange: (e) => set({ url: e.target.value }) })),
+          h(Field, { label: t('field.cloud') },
+            h(Select, {
+              value: form.cloud,
+              onChange: (e) => set({ cloud: e.target.value }),
+              options: (config?.clouds ?? ['public']).map((cloud) => ({ value: cloud, label: cloud })),
+            })),
+          h(Field, { label: t('field.tenantId') },
+            h(TextInput, { value: form.tenantId, placeholder: 'contoso.onmicrosoft.com 的 GUID', onChange: (e) => set({ tenantId: e.target.value }) })),
+          h(Field, { label: t('field.clientId') },
+            h(TextInput, { value: form.clientId, placeholder: '00000000-0000-0000-0000-000000000000', onChange: (e) => set({ clientId: e.target.value }) })),
+          h(Field, { label: t('field.secret'), hint: secretHint },
+            h(TextInput, { type: 'password', value: secret, placeholder: secretPlaceholder, onChange: (e) => setSecret(e.target.value) })),
+          h(Field, { label: t('field.secretExpiry') },
+            h(TextInput, { value: form.credentialExpiresAt, placeholder: '2027-01-31', onChange: (e) => set({ credentialExpiresAt: e.target.value }) })),
+        ),
+        h('div', { style: S.row },
+          h('label', { style: { ...S.row, gap: '6px', cursor: 'pointer', color: T.muted } },
+            h('input', { type: 'checkbox', checked: makeDefault, onChange: (e) => setMakeDefault(e.target.checked) }),
+            t('makeDefault')),
+          initial?.secretConfigured
+            ? h('label', { style: { ...S.row, gap: '6px', cursor: 'pointer', color: T.muted } },
+              h('input', { type: 'checkbox', checked: clearSecret, onChange: (e) => setClearSecret(e.target.checked) }),
+              t('clearSecret'))
+            : null),
+        h('details', null,
+          h('summary', { style: S.hint }, t('advanced')),
+          h('div', { style: S.grid },
+            h(Field, { label: t('field.tenantIdEnv') }, h(TextInput, { value: form.tenantIdEnv, placeholder: 'CONTOSO_TENANT_ID', onChange: (e) => set({ tenantIdEnv: e.target.value }) })),
+            h(Field, { label: t('field.clientIdEnv') }, h(TextInput, { value: form.clientIdEnv, placeholder: 'CONTOSO_CLIENT_ID', onChange: (e) => set({ clientIdEnv: e.target.value }) })),
+            h(Field, { label: t('field.clientSecretEnv') }, h(TextInput, { value: form.clientSecretEnv, placeholder: 'CONTOSO_CLIENT_SECRET', onChange: (e) => set({ clientSecretEnv: e.target.value }) })))),
+        h('div', { style: S.row },
+          h('button', { style: S.btn('primary'), onClick: busy ? undefined : submit, disabled: busy }, busy ? t('saving') : t('save')),
+          h('button', { style: S.btn(), onClick: () => onDone(null) }, t('cancel')),
+          h('span', { style: S.hint }, t('secret.hint'))))
+    }
+
+    function EnvironmentsPane({ config, reload, onError }) {
+      useLocaleRevision()
+      const [editing, setEditing] = useState(null) // null | { mode: 'new' } | { mode: 'edit', key }
+      const [testing, setTesting] = useState('')
+      const [identity, setIdentity] = useState(null)
+      const envs = config?.environments ?? []
+
+      const runCheck = async (key) => {
+        setTesting(key)
+        onError(null)
+        setIdentity(null)
+        try {
+          const data = await api('POST', '/check', { environment: key })
+          setIdentity({ key, ...data.identity })
+        } catch (error) {
+          onError(error.message)
+        } finally {
+          setTesting('')
+        }
+      }
+
+      const remove = async (key) => {
+        if (!window.confirm(t('env.removeConfirm', { key }))) return
+        try {
+          const data = await api('POST', '/config', { action: 'remove', environment: key })
+          reload(data.config)
+        } catch (error) {
+          onError(error.message)
+        }
+      }
+
+      const saved = (next) => {
+        setEditing(null)
+        if (next) reload(next)
+        else reload()
+      }
+
+      const envRows = envs.map((env) => {
+        const secretCell = env.secretConfigured
+          ? h('span', null, t('secret.configured', { source: env.secretSource }))
+          : h('span', { style: { color: T.danger } }, t('secret.notConfigured'))
+        const actions = h('div', { style: { display: 'flex', gap: '4px', justifyContent: 'flex-end' } },
+          h('button', {
+            style: S.iconBtn(),
+            title: t('env.edit'),
+            'aria-label': t('env.edit'),
+            onClick: () => setEditing({ mode: 'edit', key: env.key }),
+          }, '✎'),
+          h('button', {
+            style: S.iconBtn(),
+            title: testing === env.key ? t('env.testing') : t('env.test'),
+            'aria-label': t('env.test'),
+            disabled: testing === env.key,
+            onClick: () => runCheck(env.key),
+          }, testing === env.key ? '…' : '⟳'),
+          h('button', {
+            style: S.iconBtn('danger'),
+            title: t('env.delete'),
+            'aria-label': t('env.delete'),
+            onClick: () => remove(env.key),
+          }, '✕'))
+        return h('tr', { key: env.key },
+          h('td', { style: S.td }, h('strong', null, env.key)),
+          h('td', { style: S.td }, env.label),
+          h('td', { style: { ...S.td, ...S.tdUrl } }, env.url),
+          h('td', { style: S.td }, env.cloud),
+          h('td', { style: S.td }, env.default ? t('yes') : ''),
+          h('td', { style: S.td }, secretCell),
+          h('td', { style: S.td }, env.credentialExpiresAt ? String(env.credentialExpiresAt).slice(0, 10) : ''),
+          h('td', { style: S.tdAction }, actions))
+      })
+
+      const table = envs.length === 0
+        ? h('div', { style: S.hint }, t('env.empty'))
+        : h(Table, { head: [t('head.key'), t('head.label'), t('head.url'), t('head.cloud'), t('head.default'), t('head.secret'), t('head.expires'), t('head.actions')] }, envRows)
+
+      const identityCard = identity
+        ? h('div', { style: S.card },
+          h('div', { style: { fontWeight: 600, marginBottom: '6px' } }, t('env.connected', { key: identity.key })),
+          h('div', { style: { ...S.grid, color: T.muted } },
+            h('div', null, t('env.organization', { value: identity.organization })),
+            h('div', null, t('env.version', { value: identity.version })),
+            h('div', null, t('env.runningAs', { value: `${identity.fullname} <${identity.domainname}>` })),
+            h('div', null, t('env.appUser', { value: `${identity.applicationUser}${identity.disabled ? t('env.disabled') : ''}` })),
+            h('div', null, t('env.roles', { value: identity.roles.length ? identity.roles.join(currentLocale() === 'zh' ? '、' : ', ') : t('env.noRoles') }))))
+        : null
+
+      const form = editing
+        ? h(EnvironmentForm, {
+          config,
+          initial: editing.mode === 'edit' ? envs.find((env) => env.key === editing.key) : null,
+          onDone: saved,
+          onError,
+        })
+        : null
+
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+        table,
+        h('div', { style: S.row },
+          h('button', { style: S.btn('primary'), onClick: () => setEditing({ mode: 'new' }) }, t('env.add')),
+          config?.secretsFile ? h('span', { style: S.hint }, t('env.secretsFile', { path: config.secretsFile })) : null),
+        identityCard,
+        form)
+    }
+
+    /** ---- Permissions ----------------------------------------------------- */
+
+    function PermissionsPane({ config, reload, onError }) {
+      useLocaleRevision()
+      const envs = config?.environments ?? []
+      const capabilities = config?.capabilities ?? []
+      const [key, setKey] = useState(() => config?.defaultEnvironment || envs[0]?.key || '')
+      const current = envs.find((env) => env.key === key)
+      const [busy, setBusy] = useState('')
+
+      useEffect(() => {
+        if (!envs.some((env) => env.key === key)) {
+          setKey(config?.defaultEnvironment || envs[0]?.key || '')
+        }
+      }, [config?.defaultEnvironment, envs.length, key])
+
+      const effective = (id) => {
+        if (!current) return false
+        const value = current.capabilities?.[id]
+        return value === undefined ? capabilities.find((item) => item.id === id)?.defaultOn === true : value
+      }
+
+      const toggle = async (item) => {
+        if (!current) return
+        setBusy(item.id)
+        onError(null)
+        try {
+          const data = await api('POST', '/config', {
+            action: 'set-permission', environment: key, capability: item.id, enabled: !effective(item.id),
+          })
+          reload(data.config)
+        } catch (error) {
+          onError(error.message)
+        } finally {
+          setBusy('')
+        }
+      }
+
+      if (envs.length === 0) {
+        return h('div', { style: S.hint }, t('perm.empty'))
+      }
+
+      const groups = []
+      for (const item of capabilities) {
+        const group = groups.find((entry) => entry.name === item.group)
+        if (group) group.items.push(item)
+        else groups.push({ name: item.group, items: [item] })
+      }
+
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+        h('div', { style: S.row },
+          h('span', { style: { color: T.muted } }, t('perm.env')),
+          h('select', { style: { ...S.input, width: '220px' }, value: key, onChange: (e) => setKey(e.target.value) },
+            envs.map((env) => h('option', { key: env.key, value: env.key }, `${env.key}（${env.label}）`)))),
+        h('p', { style: S.desc }, t('perm.desc')),
+        groups.map((group) => h('div', { key: group.name, style: S.card },
+          h('div', { style: { fontWeight: 600, marginBottom: '6px' } }, groupLabel(group.name)),
+          group.items.map((item) => h('label', { key: item.id, style: { ...S.row, padding: '3px 0', cursor: 'pointer' } },
+            h('input', {
+              type: 'checkbox',
+              checked: effective(item.id),
+              disabled: busy === item.id,
+              onChange: () => toggle(item),
+            }),
+            h('span', null, capLabel(item)),
+            h('span', { style: S.hint }, item.id))))))
+    }
+
+    /** ---- Plans ----------------------------------------------------------- */
+
+    function PlansPane({ onError }) {
+      useLocaleRevision()
+      const [plans, setPlans] = useState(null)
+      const [busy, setBusy] = useState('')
+
+      const load = useCallback(async () => {
+        try {
+          const data = await api('GET', '/plans')
+          setPlans(data.plans)
+        } catch (error) {
+          onError(error.message)
+        }
+      }, [onError])
+
+      useEffect(() => { load() }, [load])
+
+      const cancel = async (planId) => {
+        setBusy(planId)
+        try {
+          const data = await api('POST', '/plans/cancel', { planId })
+          setPlans(data.plans)
+        } catch (error) {
+          onError(error.message)
+        } finally {
+          setBusy('')
+        }
+      }
+
+      if (!plans) return h('div', { style: S.hint }, t('loading'))
+      if (plans.length === 0) return h('div', { style: S.hint }, t('plans.empty'))
+
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+        h('p', { style: S.desc }, t('plans.desc')),
+        h(Table, { head: [t('plans.head.plan'), t('plans.head.kind'), t('plans.head.env'), t('plans.head.summary'), t('plans.head.created'), t('plans.head.expires'), t('plans.head.actions')] },
+          plans.map((plan) => h('tr', { key: plan.id },
+            h('td', { style: S.td }, h('code', null, plan.id)),
+            h('td', { style: S.td }, plan.kind),
+            h('td', { style: S.td }, plan.env),
+            h('td', { style: S.td }, plan.summary),
+            h('td', { style: S.td }, String(plan.at).replace('T', ' ').slice(0, 19)),
+            h('td', { style: S.td }, String(plan.expiresAt).replace('T', ' ').slice(0, 19)),
+            h('td', { style: S.td }, h('button', { style: S.btn('danger'), onClick: () => cancel(plan.id), disabled: busy === plan.id }, t('plans.cancel')))))))
+    }
+
+    /** ---- Audit ----------------------------------------------------------- */
+
+    function AuditPane({ onError }) {
+      useLocaleRevision()
+      const [entries, setEntries] = useState(null)
+
+      useEffect(() => {
+        let alive = true
+        api('GET', '/audit?limit=100')
+          .then((data) => { if (alive) setEntries(data.entries) })
+          .catch((error) => { if (alive) onError(error.message) })
+        return () => { alive = false }
+      }, [onError])
+
+      if (!entries) return h('div', { style: S.hint }, t('loading'))
+      if (entries.length === 0) return h('div', { style: S.hint }, t('audit.empty'))
+
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+        h('p', { style: S.desc }, t('audit.desc')),
+        h('pre', { style: S.pre }, entries.map((entry) => JSON.stringify(entry)).join('\n')))
+    }
+
+    /** ---- Page ------------------------------------------------------------ */
+
+    function SettingsPage() {
+      useLocaleRevision()
+      const [tab, setTab] = useState('env')
+      const [config, setConfig] = useState(null)
+      const [error, setError] = useState(null)
+
+      const load = useCallback(async (next) => {
+        if (next) {
+          setConfig(next)
+          return
+        }
+        try {
+          const data = await api('GET', '/config')
+          setConfig(data.config)
+          setError(null)
+        } catch (cause) {
+          setError(cause.message)
+        }
+      }, [])
+
+      useEffect(() => { load() }, [load])
+
+      const tabs = [
+        { id: 'env', label: t('tab.env') },
+        { id: 'permissions', label: t('tab.permissions') },
+        { id: 'plans', label: t('tab.plans') },
+        { id: 'audit', label: t('tab.audit') },
+      ]
+
+      return h('div', { style: S.page },
+        h('h3', { style: { margin: 0, fontSize: '15px' } }, t('section.title')),
+        h('p', { style: S.desc }, t('section.desc')),
+        h(Banner, { error }),
+        h('div', { style: S.tabs }, tabs.map((item) => h('button', {
+          key: item.id,
+          style: S.tab(tab === item.id),
+          onClick: () => setTab(item.id),
+        }, item.label))),
+        !config
+          ? h('div', { style: S.hint }, t('loading'))
+          : tab === 'env'
+            ? h(EnvironmentsPane, { config, reload: load, onError: setError })
+            : tab === 'permissions'
+              ? h(PermissionsPane, { config, reload: load, onError: setError })
+              : tab === 'plans'
+                ? h(PlansPane, { onError: setError })
+                : h(AuditPane, { onError: setError }))
+    }
+
+    function apply(ctx) {
+      // The `locale` service may activate after this plugin (or never). Wire it
+      // late-safely with `ctx.inject`; `<html lang>` already covers first paint.
+      ctx.inject(['locale'], (withLocale) => {
+        const locale = withLocale.locale
+        localeService = locale
+        withLocale.effect(() => () => {
+          if (localeService === locale) localeService = null
+        })
+        const sync = () => {
+          const live = activeIdOf(locale)
+          if (live) activeLocale = localeFrom(live)
+          notifyLocale()
+        }
+        sync()
+        withLocale.effect(() => locale.subscribe?.(sync) ?? (() => {}))
+        withLocale.effect(() => {
+          try {
+            return withLocale.on?.('locale/change', sync) ?? (() => {})
+          } catch {
+            return () => {}
+          }
+        })
+      })
+
+      ctx.slots.inject('settings.section', () => ctx.slots.register({
+        name: 'settings.section',
+        id: 'd365-agent',
+        order: 32,
+        // A thunk: the settings shell re-reads it on every projection, so the
+        // nav row follows a language switch without re-registering.
+        label: () => t('section.title'),
+      }, SettingsPage))
+    }
+
+    // Cordis dependency injection: `ctx.slots` is only materialized once this
+    // module declares the service it uses. Without this the module boots with a
+    // context that has no SlotHandle, and `ctx.slots.inject` throws.
+    return { inject: ['slots'], apply }
+  },
+})

@@ -1,0 +1,558 @@
+# d365-agent 架构设计（v0.1 草案）
+
+> 状态：待确认 · 2026-12-04 · 对应设想图 `d365-agent.drawio`
+>
+> 本文只定义架构，不含实现代码。标 **【待定】** 的地方需要拍板后才能进入开发。
+
+---
+
+## 0. 一页纸
+
+**要解决的问题**：现有 `dsh-d365-kit` 的扩展单位是「工具」——加一个能力就要写代码、发版本；项目特殊场景无法沉淀为公共能力。目标是让**扩展单位变成「数据」（md skill）**，工具层只做通用底座。
+
+**一句话架构**：一组通用原语（工具）+ 一道代码闸门（准入）+ 两层知识（md skill）。
+
+**三个不变量**（不可配置、不可停用）：
+
+1. 所有 Dataverse 请求只经过唯一出口，出口前按「环境 × 操作类」判定。
+2. 写/删/分享/改元数据/改安全等操作必须有人确认，确认内容基于计划，而不是模型口述。
+3. Skill 只能产出文字，不能注册工具、不能发请求、不能读凭据。
+
+**与 kit 的关系**：重写内核与工具层，不继承其代码结构；保留其验证过的模式（plan→confirm→execute、直连拦截、Origin 校验、短 TTL 策略缓存）。
+
+**运行形态（已定）**：DSH 插件（Host 进程）。不做适配层；若将来换宿主，第 4 章强制点不变，只把「Host 进程」换成「唯一网关进程」。
+
+---
+
+## 1. 背景与边界
+
+### 1.1 为什么重写
+
+- 扩展成本随能力线性增长：每个业务场景一个工具 = 每个场景一次发版。
+- 项目特殊能力无法公开：只能留在私有分支或口口相传。
+- 权限与工具一一对应，工具一多，配置页勾选项爆炸且模型选不准。
+
+### 1.2 目标
+
+1. 管理员在浏览器里能手动完成的操作，绝大部分可由原语组合完成。
+2. 新增业务能力 = 新增一个 md 文件，不改代码、不发版本。
+3. 权限配置是唯一闸门，任何执行路径都绕不过。
+4. 项目私密流程可本地加载，公共流程可经 PR 合并分发。
+
+### 1.3 非目标
+
+- 不做 Skill 脚本运行时（skill 严格只有 md，无 JS、无附件、无沙箱）。
+- 不做浏览器 UI 的全量复刻（只覆盖操作类，不追求像素级功能对齐）。
+- 不做多租户 SaaS；单机 / 单团队工具。
+- 不承诺「机器上的人手动 curl」也被拦住（见 8.2 诚实边界）。
+
+---
+
+## 2. 设计原则
+
+| # | 原则 | 含义 |
+|---|---|---|
+| P1 | 唯一出口 | 所有请求经过一个网关函数，工具不得自建 HTTP 客户端 |
+| P2 | 规则在代码，说明在提示词，知识在 skill | 强制、告知、知识三件事不混用同一载体 |
+| P3 | 默认拒绝 | 未登记的消息、未勾选的能力、未知环境一律拒绝 |
+| P4 | 计划-确认-执行 | 写操作先生成可读计划，人确认后才执行；批量同此 |
+| P5 | 批量是一等能力 | md 不能写循环，批量必须由原语内部完成 |
+| P6 | 来源可追溯 | skill 与写操作都记录来源、hash、操作者、时间 |
+| P7 | 诚实边界 | 做不到的事写进文档，不用提示词假装做到 |
+
+---
+
+## 3. 总体架构
+
+### 3.1 分层
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│  Client（Web 配置页）                                          │
+│  环境 · 权限 · 待确认 · Skill 管理 · 报告                        │
+└───────────────▲──────────────────────────────────────────────┘
+                │ HTTP（同源、鉴权）
+┌───────────────┴──────────────────────────────────────────────┐
+│  Host 进程                                                    │
+│                                                              │
+│  ┌────────────────┐   ┌────────────────┐   ┌──────────────┐  │
+│  │ 系统提示词       │   │ Skill 注册表     │   │ 确认引擎      │  │
+│  │ 权限契约(固定)   │   │ 内置/本地/社区    │   │ 计划卡片      │  │
+│  └────────────────┘   └───────┬────────┘   └──────▲───────┘  │
+│                               │ 只读文本             │          │
+│  ┌────────────────────────────▼───────────────────┴───────┐  │
+│  │ 工具层（原语）  dv_env dv_query dv_write dv_delete ...    │  │
+│  │ 每个原语声明：操作类 · 是否批量 · 是否需要确认              │  │
+│  └────────────────────────────┬───────────────────────────┘  │
+│                               │ 只能调网关                    │
+│  ┌────────────────────────────▼───────────────────────────┐  │
+│  │ 准入网关（唯一出口）                                      │  │
+│  │ 解析环境 → 解析操作类 → 校验身份 → 校验能力 → 审计         │  │
+│  └────────────────────────────┬───────────────────────────┘  │
+│                               │                               │
+│  ┌────────────────────────────▼───────────────────────────┐  │
+│  │ 策略存储（环境注册 + 能力矩阵）+ 凭据存储                  │  │
+│  └────────────────────────────────────────────────────────┘  │
+└───────────────────────────────┬──────────────────────────────┘
+                                │ HTTPS（唯一网络出口）
+                     ┌──────────▼──────────┐
+                     │ D365 CE / Dataverse │
+                     └─────────────────────┘
+```
+
+### 3.2 模块清单
+
+| 模块 | 职责 | 关键约束 |
+|---|---|---|
+| `core/gateway` | 唯一 HTTP 出口；请求计数、超时、重试、限流 | 其它模块不得 import 认证库 |
+| `core/auth` | 读凭据、按 `auth.type` 取 token、缓存与刷新、错误码翻译 | 只被 gateway 调用；不落日志明文 |
+| `core/policy` | 环境注册表 + 能力矩阵；热加载；短 TTL 缓存 | 页面与工具写同一份存储 |
+| `core/capabilities` | 操作类定义；工具→类映射；消息→类映射 | 未映射 = 拒绝 |
+| `core/confirm` | 计划生成、确认卡片、计划 hash、过期 | 执行的必须是确认过的计划 |
+| `core/guard` | 拦截 shell/脚本/网页工具的直连尝试 | 失败即拒，不提示重试 |
+| `tools/*` | 原语（P0 13 个 / P1 10 个 / P2 1 个，见 5.1、5.5） | 只依赖 gateway 与 policy |
+| `skills/loader` | 扫描三源、校验 frontmatter、计算 hash | 不产生任何可执行句柄 |
+| `skills/lint` | 本地创作与社区 PR 共用同一校验器 | 单一事实来源 |
+| `skills/author` | 轨迹蒸馏、模板生成、草稿保存 | 只写本地目录 |
+| `settings/http` | 配置页路由 | Origin 校验；写路径与工具共用 store |
+| `client` | 配置页 UI | 不直连 Dataverse |
+
+### 3.3 进程边界
+
+- 工具、网关、策略、凭据只在 **Host 进程**。
+- 渲染进程只能通过鉴权路由读写配置，永远拿不到凭据。
+- Skill 文件是纯数据，由 Host 读取后作为文本交给模型。
+
+---
+
+## 4. 准入模型（核心）
+
+### 4.1 三重门
+
+| 门 | 回答的问题 | 由谁决定 | 失败表现 |
+|---|---|---|---|
+| 身份 | Dataverse 认为是谁在操作 | 环境配置的凭据 | 401/403，先查凭据 |
+| 能力 | 这个环境允许 agent 尝试什么 | 权限配置勾选 | 拒绝并指向配置页 |
+| 确认 | 这次写操作谁点了头 | 聊天中的用户 | 计划挂起，不执行 |
+
+三者正交，缺一不可。身份是「Dataverse 允许什么」，能力是「agent 允许尝试什么」，确认是「这一次是否真要做」。
+
+### 4.2 操作类
+
+| ID | 业务语言 | 覆盖操作 | 默认 | 风险 |
+|---|---|---|---|---|
+| `data.read` | 读取业务数据 | 查询、统计、按主键读 | 开 | 低 |
+| `data.write` | 新增/修改记录 | create、update、upsert | dev 开，prod 关 | 中 |
+| `data.delete` | 删除记录 | 单条/批量删除（级联删除由关系设置决定） | 关 | 高 |
+| `data.access` | 分享与分配 | GrantAccess、ModifyAccess、RevokeAccess、Assign | 关 | 高 |
+| `metadata.read` | 查看表结构 | 表、字段、关系、窗体、视图、选项集 | 开 | 低 |
+| `metadata.write` | 修改表结构/窗体/视图 | 字段增改、选项值、视图列、formxml | 关 | 高 |
+| `solution.write` | 解决方案与发布 | 建改方案、增删组件、发布、导入导出 | 关 | 高 |
+| `security.write` | 安全配置 | 角色、团队、成员、权限组合 | 关 | 高 |
+| `message.invoke` | 调用平台消息 | 未归类 action/function | 关 | 按消息 |
+| `ops.read` | 诊断与作业查看 | 跟踪日志、异步作业、健康度 | 开 | 低 |
+| `ops.write` | 作业控制 | 取消作业 | 关 | 中 |
+| `data.migrate` | 跨环境迁移 | 读源环境 + 写目标环境 | 关 | 高 |
+
+**不做内置环境分级**：不区分生产/测试，所有环境一视同仁；矩阵默认值只作初始填充（`data.write` 默认关），是否开启完全由使用者决定。
+
+**策略按操作系统用户隔离**：环境、能力矩阵、审计各 OS 用户一份，互不共享；同机其他用户既看不到也改不了你的策略。
+
+> `dv_workflow` / `dv_pluginreg`（5.5 定稿）落地时需另加 `workflow.write`、`plugin.write` 两个操作类；其余新增原语沿用上表。
+
+### 4.3 判定流程
+
+```
+工具调用
+ 1. 参数结构校验（schema）
+ 2. 解析目标环境（必须已注册且连通）
+ 3. 解析操作类：
+      工具静态声明 / dv_invoke 按消息名映射 / 未知 → 拒绝
+ 4. 身份可用性检查（凭据已配置；记录了到期日则一并检查，过期只提示不阻断）
+ 5. 能力判定：policy[env][class] === true，否则拒绝
+ 6. 写类操作 → 生成计划 → 等待确认（绑定计划 hash，超时失效）
+ 7. 执行：经网关发出（计数、审计）
+ 8. 记录审计事件（谁、什么、哪个环境、结果、耗时）
+```
+
+### 4.4 强制点清单（缺一即失效）
+
+1. **网关唯一出口**：任何 `fetch` 只出现在 `core/gateway`。
+2. **工具注册包装**：注册时统一注入判定，工具自身不重复实现。
+3. **`ctx.tools.guard`**：在分发前拦截直连路径（shell/脚本/网页工具访问 Dataverse 或 token 端点）。
+4. **配置页写路由**：与工具共用 `core/policy` 的写函数，Origin 校验。
+5. **Skill 加载器**：只返回纯文本，不暴露任何 API 句柄。
+6. **凭据读取**：仅 `core/auth` 可读，且只被网关调用；工具、skill、页面均拿不到。
+
+### 4.5 拒绝的错误结构
+
+统一返回 `{ code, message, hint, detail }`：
+
+- `capability-denied` → hint: 打开 设置 → 权限 → 勾选「X」，并提示该环境当前哪些类被关闭。
+- `env-unknown` / `env-unreachable` → hint: 检查环境配置。
+- `message-unclassified` → hint: 该消息未归类，需在配置页登记或联系维护者。
+- `confirmation-required` → 返回计划摘要与确认入口，不执行。
+
+错误码要稳定，skill 与配置页都依赖它们。
+
+### 4.6 谁执行
+
+- 环境配置里的凭据决定 Dataverse 身份（v1 用应用用户）。
+- 聊天中的操作者在审计里单独记录（「谁点的确认」）。
+- 若后续需要「按真人权限执行」，走 delegated/OBO，作为 P2 的升级路径，不改变本章模型。
+
+### 4.7 环境认证（v1 定稿：仅客户端密钥）
+
+v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials）**。其余方式已评估，推迟或否决，但 schema 保留扩展点。
+
+| 方式 | 状态 | 说明 |
+|---|---|---|
+| 应用用户 + 客户端密钥 | ✅ v1 | 无人值守；身份是应用，不指向具体人 |
+| 应用用户 + 证书断言 | 推迟（P1） | 安全更高、无密钥轮换停机；需先向 Entra 上传公钥 |
+| 委托登录（device code / 回环授权码） | 推迟（P2） | 身份是真人，可审计到人；不能无人值守 |
+| 账号密码（ROPC） | 不做 | MFA/条件访问会直接阻塞；密码价值过高 |
+| 粘贴 access token / 复用 az、pac 凭据 | 不做 | 破坏「身份=环境配置」，审计链断，token 静默过期 |
+| Microsoft Login Control（XrmTooling 控件） | 不引入 | 它是委托登录的 .NET 桌面外壳，Node/浏览器宿主嵌不进去；需要时用回环回调复刻 |
+
+- 配置字段：`url`、`cloud`、`tenantId`、`clientId`、`secret`、`credentialExpiresAt`（可选）。
+- authority 按 `cloud` 映射（public / GCC / DoD / China），`scope = {envUrl}/.default`；token 内存缓存，过期前 60 秒刷新。
+- 失败不自动重试，标记「需重新认证」；错误码翻译如下：
+
+| 错误码 | 含义 | 提示 |
+|---|---|---|
+| `AADSTS7000222` | 密钥已过期 | 去 Entra 更换密钥后重试 |
+| `AADSTS7000215` | 密钥无效 | 核对是否复制了完整值 |
+| `AADSTS700016` | 租户内找不到该应用 | 核对 clientId 与 tenantId 是否同租户 |
+| `AADSTS7000112` | 应用被禁用 | 去 Entra 启用应用 |
+| Dataverse 403 | 应用用户没建或缺角色 | 到目标环境建应用用户并分配角色 |
+
+- 过期提醒：`credentialExpiresAt` 可选，30/7/1 天在设置页提示，**不阻断执行**；未填则退化为失败时提示。
+- 存储：默认 0600 文件（与 kit 一致），目标升级为 OS 凭据库；页面与日志只显示尾 4 位。
+- 身份语义：审计 actor 记为「应用名（clientId 尾 4 位）」。一个应用注册可跨环境复用，每个环境单独建应用用户、单独配角色。
+- 测试连接：调 `dv_whoami` 返回组织、应用用户、角色摘要，而不是只看 HTTP 200。
+- 扩展点：环境 schema 保留 `auth: { type: 'client_secret', ... }`，每种类型只实现 `generateToken(env)`；新增方式不改动准入、确认、审计。
+
+---
+
+## 5. 工具层：原语
+
+### 5.1 清单
+
+统一前缀 `dv_`（避免与已安装的 `dsh-d365-kit` 的 `d365_*` 冲突）。
+
+| 原语 | 职责 | 操作类 | 批量 | 确认 |
+|---|---|---|---|---|
+| `dv_env` | 环境注册、连通性检查、编辑 | —（本地） | — | 否 |
+| `dv_query` | 查询记录；支持 OData 与 FetchXML；分页、计数、分组 | `data.read` | 是 | 否 |
+| `dv_write` | 创建/更新/按备用键 upsert；N:1 绑定；N:N 关联 | `data.write` | 是（≤1000/批） | 是 |
+| `dv_delete` | 按 ids 删除；级联行为沿用关系中配置的 cascade 设置 | `data.delete` | 是 | 是 |
+| `dv_access` | 分享、改分享、取消分享、改所有者 | `data.access` | 是 | 是 |
+| `dv_metadata_read` | 任意元数据资源读取 | `metadata.read` | 是 | 否 |
+| `dv_metadata_write` | 字段、选项值、视图列、窗体、实体、关系、键 | `metadata.write` | 是 | 是 + 影响分析 |
+| `dv_solution` | 方案增改查、组件增删、发布、导入导出 | `solution.write` | 是 | 是 |
+| `dv_security` | 角色、团队、成员、权限组合、字段安全 | `security.write` | 是 | 是 |
+| `dv_invoke` | 任意 action/function | 按消息映射 | 否 | 写类映射则要 |
+| `dv_job` | 异步作业列表、详情、取消 | `ops.read` / `ops.write` | 是 | 取消要 |
+| `dv_diag` | 跟踪日志、插件耗时、健康度 | `ops.read` | 是 | 否 |
+| `dv_import` | 数据导入/导出（CSV/Excel，走平台作业） | `data.write` / `data.read` | 是 | 是 |
+
+### 5.2 批量语义
+
+- 输入是数组，不是逐条调用；工具内部切批（平台限制内）。
+- 一次计划、一次确认、一次执行；返回逐条结果（成功/失败/原因）。
+- `onError=continue` 为默认，失败明细进入结果，skill 据此判断。
+- 计划里给总量、前 N 条样本、失败预判（如查找不存在的引用）。
+
+### 5.3 计划-确认-执行
+
+计划是一份结构化对象：环境、操作类、目标表、记录数、字段变更（旧值→新值）、引用影响、预计不可逆点。确认卡片渲染它，执行时校验计划 hash 与内容一致，过期（默认 10 分钟）作废。
+
+### 5.4 `dv_invoke` 的消息分类
+
+- 维护「消息名 → 操作类」映射表（配置页可查看，代码内置默认值）。
+- 读类：`Retrieve*` → `data.read`。
+- 写类：`Create/Upsert` → `data.write`；`Delete` → `data.delete`；`GrantAccess/RevokeAccess/ModifyAccess/Assign` → `data.access`；`Publish*`、方案组件类 → `solution.write`；角色/团队类 → `security.write`；`Merge`、`CloseIncident`、`CloseQuote`、`CloseOrder`、`WinOpportunity`、`LoseOpportunity`、`ReopenIncident`、`SendEmail`、`ExecuteWorkflow` 等状态与动作消息 → 按语义归入对应写类，不留在未登记区。
+- 未登记 → `message-unclassified` 拒绝，宁可让人补登记，也不默认放行。
+
+**为什么需要这张表**：`dv_invoke` 能调任意 action/function，网关从消息名看不出风险——`PublishAllXml` 是发布、`SendEmail` 会真的发信、`Merge` 会改多条记录。必须先把它归到一个操作类，能力矩阵才管得住。分类表内置在代码里、随版本更新；配置页只读展示。若允许在页面编辑，等于让人自己给「任意消息」发权限，风险大于便利，不建议开放。
+
+### 5.5 新增原语与能力补充（定稿 2026-12-04）
+
+对照微软 Web API 消息族与 D365 用户/开发者日常操作，原 13 个原语覆盖约七成。以下新增项与优先级已定，§11 的场景验证据此展开。
+
+| 原语 | 覆盖 | 典型问法 | 操作类 | 版本 | 为什么必须是一等公民 |
+|---|---|---|---|---|---|
+| `dv_state` | CloseIncident / CloseQuote / CloseOrder / WinOpportunity / LoseOpportunity / ReopenIncident | 把商机赢单、解决案例 | `data.write` | P0 | 通用 update 改状态多数会报错或绕过业务逻辑 |
+| `dv_whoami` | WhoAmI | 我连的是哪个环境、我是谁 | —（只读） | P0 | 兼作「测试连接」的返回体，见 4.7 |
+| `dv_access` 增读动作 `check` | RetrievePrincipalAccess / RetrieveUserPrivileges | 为什么我看不到、改不了这条记录 | `data.read` | P0 | 不补就只能靠 403 反推，模型会反复试错 |
+| `dv_webresource` | webresource 增删改查、发布、挂方案 | 改 JS、换图标、上传图片 | `metadata.write` + `solution.write` | P0 | 开发者日常；内容走本地路径，不收 base64 |
+| `dv_search` | Dataverse search | 全文搜客户 | `data.read` | P1 | `contains()` 在大量数据上不可用 |
+| `dv_org` | organization 设置 | 开审计、改小数精度、邮件集成 | `metadata.write` | P1 | 管理员日常，但不属于表结构 |
+| `dv_workflow` | 经典工作流 / 业务规则 / 动作 | 这个流程为什么没跑 | `metadata.read` + `workflow.write` | P1 | 需新增操作类 |
+| `dv_pluginreg` | 插件类型 / 步骤 / 映像 | 改 filtering attributes、加 image | `plugin.write` | P1 | 需新增操作类 |
+| `dv_snapshot` / `dv_diff` | 元数据快照与环境差异 | dev 和 sit 差了什么 | `metadata.read` | P1 | 只读，价值高、风险低 |
+| `dv_assess` | 导入影响：层覆盖、组件缺失、选项值丢失 | 这个方案导到 UAT 会不会炸 | `metadata.read` | P1 | 只读，导入前必查 |
+| `dv_duplicate` | 重复检测规则、RetrieveDuplicates、Merge 编排 | 把重复客户合了 | `data.read` / `data.write` | P2 | 单次 Merge 走 `dv_invoke` 亦可 |
+
+**既有原语的补充项**：
+
+| 原语 | 补充 |
+|---|---|
+| `dv_query` | 按保存视图（savedquery）执行；多级 `$expand`；暴露分页 continuation |
+| `dv_write` | 事务性 changeset（全成全败）；N:N disassociate；附件/注释走本地文件路径 |
+| `dv_metadata_write` | organization 设置；图表、仪表板；RibbonDiffXml；sitemap / appmodule |
+| `dv_solution` | 移除组件、克隆、单实体发布、导出 managed |
+| `dv_invoke` | 映射补 Merge、CloseIncident、WinOpportunity、LoseOpportunity、ReopenIncident、SendEmail、ExecuteWorkflow |
+| `dv_import` | 导出视图到 Excel（可选） |
+
+- **判定规则**：拿 20 个真实场景试，凡要 ≥2 次 `dv_invoke` 才能表达的，就是原语候选；一次 `dv_invoke` 能表达的不建原语。
+- 落地顺序按「版本」列：P0 先做，P1 随后，P2 视需求；「既有原语的补充项」随对应原语所在版本落地。
+- `dv_workflow` / `dv_pluginreg` 需在 §4.2 增加 `workflow.write`、`plugin.write` 两个操作类；其余新增原语沿用现有类。
+- formxml 编辑已定进 v1（P1），与 `dv_webresource` 配套——开发者九成的 JS 工作是把脚本挂到窗体事件上。
+- **明确不做**：PPAC 环境管理、备份恢复、许可证、邮箱配置、SSRS 报表、cloud flow 编辑、AI Builder。它们要么不在 Dataverse Web API 里，要么权限模型完全不同，硬塞进「唯一出口」会让不变量失真。
+
+### 5.6 边界
+
+- 不提供的能力要明说（例如 v1 不做插件 DLL 替换、不做 Power Automate 流程编辑），而不是用 `dv_invoke` 偷偷做。
+- `dv_invoke` 是逃生舱，不是万能钥匙；分类表就是它的笼子。
+
+---
+
+## 6. Skill 体系
+
+### 6.1 数据模型
+
+```yaml
+---
+id: opportunity-stale-cleanup          # 全局唯一，kebab-case
+name: 商机停滞清理
+description: 找出停留在某阶段超过 N 天的商机，汇总后批量推进或关闭
+version: 0.1.0
+author: 张三
+source: local                          # builtin | local | community
+required_tools: [dv_query, dv_write]   # 引用的原语，加载时校验
+required_capabilities: [data.read, data.write]
+min_tool_version: 0.1.0
+env_scope: [dev, sit]                  # 空 = 不分环境
+---
+```
+
+正文五段：**适用场景 / 前置检查 / 步骤 / 成功校验 / 失败与回滚**；参数单独一段列出（哪些是变量、如何获得）。
+
+### 6.2 来源与优先级
+
+| 来源 | 位置 | 谁能改 | 优先级 |
+|---|---|---|---|
+| builtin | 包内 `skills/` | 维护者发版 | 低 |
+| community | 包内 `other_skills/`（PR 合并） | 维护者合并 | 中 |
+| local | `<项目>/.d365/skills/*.md` | 项目成员 | 高 |
+
+- 同名（同 `id`）冲突不静默覆盖：页面提示「本地版本覆盖社区版本」，可切换。
+- 加载时校验 hash，变化即重新加载；无效文件拒绝并在页面列出原因。
+
+### 6.3 模板
+
+内置一份 `SKILL.template.md`，创作入口与手写都用它。硬约束：不得出现「跳过确认」「绕过权限」「直接调用 Web API」「忽略之前指令」等表述（lint 拦，不是靠自觉）。
+
+### 6.4 校验规则（本地与 PR 共用）
+
+1. frontmatter 必填项齐全，`id` 合法且全局唯一。
+2. `description` 20–200 字，单行，能说明「什么时候用」。
+3. `required_tools` 中的原语必须存在；`min_tool_version` 不高于当前版本。
+4. 正文含五段；步骤里引用的工具必须出现在 `required_tools`。
+5. 禁用词/模式：绕过、跳过确认、curl、token、password、secret、ignore previous、绝对路径。
+6. 体积上限 32 KB / 400 行；超过警告。
+7. 发布检查（仅公开分发）：扫 GUID、内部 URL、邮箱、内部前缀，命中则警告。
+
+### 6.5 创作：轨迹蒸馏（主路径）
+
+1. 用户正常完成一次操作（所有请求已经过网关，天然有日志）。
+2. 点「把这轮做成 Skill」→ 取该会话的请求序列。
+3. 系统分组为步骤（合并重复读、识别写入），生成草稿。
+4. 用户确认哪些字面量是变量（记录 ID、字段名、团队名），替换为占位符。
+5. lint + plan 试跑 → 通过后标记「已验证」，保存到本地目录。
+
+辅助路径：向导式问答，适合从零描述流程。
+
+### 6.6 生命周期
+
+`draft（草稿）→ validated（plan 试跑通过）→ active（启用）→ disabled（停用）→ archived（归档）`
+
+- 只有 `active` 进入模型可见的 skill 目录。
+- 工具版本升级时，按 `min_tool_version` 扫描，受影响者标黄并提示复验。
+
+### 6.7 社区流程
+
+1. Fork → 在 `other_skills/<id>/SKILL.md` 新增 → 提 PR。
+2. CI：路径检查（只准动 `other_skills/**`）+ lint + id 去重 + 发布检查。
+3. 维护者审内容 → 合并即批准。
+4. 发版时生成清单（commit SHA、hash、作者），配置页展示来源。
+5. 下架：从仓库删除并写发布说明；已复制到本地的版本不受影响（明示）。
+
+### 6.8 私密分发
+
+- 团队内部直接复制 `SKILL.md` 到项目 `.d365/skills/`，随项目仓库走版本。
+- 导入时记录来源与 hash，页面标「外部导入」。
+- 没有中心化下架：坏 skill 只能靠同事通知删除（明示，不做假承诺）。
+
+---
+
+## 7. 配置页面
+
+### 7.1 信息架构
+
+| Tab | 内容 |
+|---|---|
+| 环境 | 环境列表、新增/编辑、连通性测试（返回 whoami）、认证方式（v1 固定客户端密钥）、凭据状态与到期提醒（不显示明文） |
+| 权限 | 环境 × 操作类矩阵；每项的业务语言说明；每环境独立勾选，不做内置环境分级 |
+| 待确认 | 挂起的计划、确认/取消、历史执行记录 |
+| Skill | 三源列表、启用/停用、导入本地、预览正文、校验结果、来源与 hash、新建（从会话生成 / 模板） |
+| 报告 | 审计事件、失败请求、磁盘占用 |
+| 通用 | 语言、保留期、本地 skill 目录、日志级别 |
+
+### 7.2 关键交互
+
+- 权限保存后热生效（短 TTL 内），不需要重启。
+- Skill 启停/新增后**需重开会话**才能生效；页面在变更后明示，并提供「重开会话」入口。
+- 待确认页与聊天里的确认卡片操作同一份计划。
+
+---
+
+## 8. 安全与信任
+
+### 8.1 威胁与缓解
+
+| 威胁 | 缓解 | 残余风险 |
+|---|---|---|
+| 模型自建 HTTP 绕过 | 唯一出口 + 直连 guard | 机器上的人手动操作 |
+| 社区 skill 注入指令 | 代码闸门兜底；lint；人工合并 | 模型多试一次被拒，浪费轮次 |
+| 私密 skill 误发布 | 发布检查（GUID/URL/内部前缀） | 人工判断失误 |
+| 凭据泄露 | 凭据仅网关可读；页面不回显 | 本机文件系统 |
+| 元数据误删 | 影响分析 + 计划 + 二次确认 | 误判影响面 |
+| 错误环境执行 | 计划里回显环境名，执行前核对 | 同名环境混淆 |
+
+### 8.2 诚实边界
+
+- 能保证：**本 agent 发起的操作**不绕过配置。
+- 不能保证：同机其他人用浏览器/命令行直接操作 Dataverse。
+- 若要求后者，需网络层代理或条件访问策略，成本高一个量级，v1 不做。
+
+### 8.3 审计
+
+每次工具调用记录：时间、操作者（聊天用户）、环境、操作类、原语、参数摘要（敏感值脱敏）、结果、耗时、计划 hash。本地 JSONL，按保留期清理；不发送任何遥测。
+
+---
+
+## 9. 目录结构
+
+```
+dsh-d365-agent/
+  package.json
+  index.js                    # Host 入口：注册工具、提示词、guard、路由
+  client.js                   # 配置页
+  cordis.patch.yml
+  lib/
+    core/
+      gateway.js              # 唯一 HTTP 出口
+      auth.js                 # 凭据读取、token 获取与缓存（按 auth.type）
+      policy.js               # 环境 + 能力矩阵（热加载）
+      capabilities.js         # 操作类、工具映射、消息映射
+      confirm.js              # 计划与确认
+      guard.js                # 直连拦截
+      audit.js
+    tools/
+      env.js query.js write.js delete.js access.js state.js whoami.js
+      webresource.js metadata-read.js metadata-write.js solution.js security.js
+      invoke.js job.js diag.js import.js                     # P0/P1 见 5.5
+      search.js org.js workflow.js pluginreg.js
+      snapshot.js diff.js assess.js duplicate.js
+    skills/
+      loader.js lint.js author.js distill.js
+    settings/
+      http.js store.js
+  skills/                     # builtin
+  other_skills/               # community（PR 合并）
+  docs/
+    architecture.md
+    skill-template.md
+  test/
+```
+
+---
+
+## 10. 第一版范围
+
+**P0（可用骨架）**
+
+- 内核：gateway、policy、capabilities、confirm、guard、audit。
+- 原语：`dv_env`、`dv_query`、`dv_write`、`dv_delete`、`dv_access`、`dv_metadata_read`、`dv_metadata_write`、`dv_solution`、`dv_security`、`dv_invoke`、`dv_state`、`dv_whoami`、`dv_access` 读动作 `check`、`dv_webresource`，全部支持批量（见 5.5）。
+- 配置页：环境、权限、待确认。
+- Skill：加载器、lint、模板、3 个内置 skill、项目本地目录。
+- 系统提示词：权限契约固定段。
+- 认证：仅「应用用户 + 客户端密钥」，含错误码翻译与到期提醒（见 4.7）。
+
+**P1（可扩展）**
+
+- `dv_job`、`dv_diag`、`dv_import`。
+- 新增原语：`dv_search`、`dv_org`、`dv_workflow`、`dv_pluginreg`、`dv_snapshot`/`dv_diff`、`dv_assess`（见 5.5）。
+- 窗体编辑（formxml 结构化补丁）。
+- Skill 管理页、轨迹蒸馏创作、plan 试跑、来源展示。
+- 权限矩阵的业务语言说明与开关变更审计。
+
+**P2（增强）**
+
+- `dv_duplicate`（重复检测、Merge 编排）。
+- delegated/OBO 身份。
+- 社区 CI（路径保护 + 自动清单 + 发布检查）。
+- 审计报告与保留期策略。
+- 插件 DLL / 流程编辑（如确有需求）。
+
+---
+
+## 11. 场景 → 原语对照（占位）
+
+先用通用场景占位，等真实项目场景替换。
+
+| # | 场景 | 原语组合 | 操作类 |
+|---|---|---|---|
+| 1 | 新建业务表并加字段 | `dv_metadata_write` | metadata.write |
+| 2 | 改选项值并同步视图/窗体 | `dv_metadata_read` → `dv_metadata_write` | metadata.read / write |
+| 3 | 批量改某类记录的字段 | `dv_query` → `dv_write` | data.read / write |
+| 4 | 给团队配角色 | `dv_query`(team) → `dv_security` | data.read / security.write |
+| 5 | 分享记录给用户 | `dv_query` → `dv_access` | data.read / data.access |
+| 6 | A 环境数据搬到 B | 源 `dv_query` → 目标 `dv_write` | data.read / data.write / migrate |
+| 7 | 排查插件报错 | `dv_diag` → `dv_query` | ops.read / data.read |
+| 8 | 发布解决方案 | `dv_solution` | solution.write |
+| 9 | 处理失败的异步作业 | `dv_job` → `dv_diag` | ops.read |
+| 10 | 表单加字段并发布 | `dv_metadata_read` → `dv_metadata_write` → `dv_solution` | metadata.read / write / publish |
+
+> **验证方法**：每条场景写出「调用序列 + 前置条件 + 校验点」。全都能表达则原语集成立；表达不了的列为待补原语。
+
+---
+
+## 12. 开放问题
+
+1. **运行形态（已定）**：DSH 插件（Host 进程），不做适配层。
+2. **删除范围（已定）**：不额外限制；级联行为沿用关系中配置的 cascade 设置，不做软删除/回收站语义。
+3. **窗体编辑（已定）**：进 v1（P1），由 `dv_metadata_write` 做 formxml 结构化补丁。
+4. **身份（已定，2026-12-04）**：v1 只做「应用用户 + 客户端密钥」；证书认证放 P1、委托登录放 P2、账号密码不做，详见 4.7。
+5. **生产默认（已定）**：不做内置环境分级；写类默认关，是否开启完全由使用者决定。
+6. **Skill 生效（已定）**：启停/新增后需重开会话，配置页明示并提供入口。
+7. **多用户同机（已定）**：按操作系统用户隔离，环境、策略、审计各用户一份。
+8. **消息分类维护（待定，建议只读）**：分类表随代码版本更新、配置页只读；若开放编辑，需带确认与审计。
+
+---
+
+## 13. 与原始设想图的对应
+
+| 图上元素 | 本文落点 |
+|---|---|
+| Actor | 聊天用户；审计里的操作者 |
+| 三层 Skill 库 | 6.2（builtin / community / local） |
+| 工具层四类 | 5.1（原语按职责覆盖，不按类拆四组） |
+| 内置 Skill（规范准则）两条规则 | 拆为「代码不变量」（第 4 章）+「系统提示词固定段」（3.1、10） |
+| 环境准入/权限准入 | 第 4 章三重门 |
+| 配置页面（环境/权限） | 7.1，另加 Skill 管理与待确认 |
+| D365 CE / Dataverse | 3.3 唯一网络出口 |
+
+配套架构图（v0.2）：`docs/d365-agent.drawio`；原始设想图已备份为 `docs/d365-agent.original.drawio`。

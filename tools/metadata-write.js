@@ -1,0 +1,443 @@
+/**
+ * `dv_metadata_write` — structure changes, always as a plan first.
+ *
+ * Nothing here executes on the planning call: the plan lands in the store, the
+ * operator confirms it in `execute`, and the hash guards against a plan edited
+ * or produced for another environment. Published customizations are global
+ * surface changes, so the confirmation card shows exactly what will change.
+ */
+import { DvError } from '../lib/errors.js'
+import { assertEntityName, json, table } from '../lib/format.js'
+import { assertCapability } from '../lib/policy.js'
+import { assertPlanUsable, createPlan, finishPlan, listPlans, loadPlan } from '../lib/plans.js'
+import { textOut } from '../lib/tool-runtime.js'
+
+const ACTIONS = ['plan-add-attribute', 'plan-update-attribute', 'plan-add-options', 'plan-update-entity', 'plan-view-columns', 'list', 'show', 'execute', 'cancel']
+const TYPE_MAP = {
+  string: { odata: 'StringAttributeMetadata', extra: (args) => ({ MaxLength: clamp(args.maxLength ?? 100, 1, 4000) }) },
+  memo: { odata: 'MemoAttributeMetadata', extra: (args) => ({ MaxLength: clamp(args.maxLength ?? 2000, 1, 1048576) }) },
+  integer: { odata: 'IntegerAttributeMetadata', extra: () => ({ Format: 'None' }) },
+  decimal: { odata: 'DecimalAttributeMetadata', extra: (args) => ({ Precision: clamp(args.precision ?? 2, 0, 10) }) },
+  money: { odata: 'MoneyAttributeMetadata', extra: (args) => ({ Precision: clamp(args.precision ?? 2, 0, 4) }) },
+  boolean: { odata: 'BooleanAttributeMetadata', extra: (args) => ({
+    OptionSet: {
+      TrueOption: { Value: 1, Label: label('是', args.language) },
+      FalseOption: { Value: 0, Label: label('否', args.language) },
+    },
+  }) },
+  datetime: { odata: 'DateTimeAttributeMetadata', extra: () => ({ Format: 'DateAndTime' }) },
+}
+
+function clamp(value, min, max) {
+  const number = Number(value)
+  return Number.isFinite(number) ? Math.min(Math.max(number, min), max) : min
+}
+
+function label(text, language = 1033) {
+  return { LocalizedLabels: [{ Label: text, LanguageCode: language }], UserLocalizedLabel: { Label: text, LanguageCode: language } }
+}
+
+function escape(value) {
+  return String(value).replace(/'/g, "''")
+}
+
+function parseLabels(labels) {
+  const result = []
+  for (const raw of labels ?? []) {
+    const text = String(raw).trim()
+    if (!text) continue
+    const match = /^(-?\d+)\s*\|\s*(.+)$/.exec(text)
+    if (!match) {
+      throw new DvError(`选项格式应为 "123|显示名"：${text}`, { code: 'bad-args', hint: '值是 1..1000000000 之间的整数。' })
+    }
+    const value = Number(match[1])
+    if (!Number.isInteger(value) || value < 1 || value > 1000000000 || result.some((item) => item.Value === value)) {
+      throw new DvError(`选项值不合法或重复：${value}`, { code: 'bad-args', hint: '每个值是 1..1000000000 的唯一整数。' })
+    }
+    result.push({ Value: value, Label: label(match[2].trim()) })
+  }
+  return result
+}
+
+function viewCellNames(layoutXml) {
+  const names = []
+  for (const match of layoutXml.matchAll(/<cell\s+name="([^"]+)"/g)) names.push(match[1])
+  return names
+}
+
+function editViewColumns(layoutXml, entity, add, remove) {
+  let xml = layoutXml
+  if (!/<row[\s>]/.test(xml)) {
+    throw new DvError('视图 layoutxml 没有 row 元素，无法编辑。', { code: 'bad-view' })
+  }
+  const present = new Set(viewCellNames(xml))
+  const added = []
+  const removed = []
+  let inserted = ''
+  for (const field of add) {
+    if (present.has(field)) continue
+    inserted += `<cell name="${field}" width="150" />`
+    added.push(field)
+  }
+  if (inserted) xml = xml.replace(/<\/row>/, `${inserted}</row>`)
+  for (const field of remove) {
+    if (!present.has(field)) continue
+    xml = xml.replace(new RegExp(`<cell\\s+name="${field}"[^>]*/>`, 'g'), '')
+    removed.push(field)
+  }
+  return { xml, added, removed }
+}
+
+const isGuid = (value) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value))
+
+function describeOps(plan) {
+  const lines = plan.payload.ops.map((op, index) => {
+    switch (op.op) {
+      case 'add-attribute':
+        return `${index + 1}. 新增列 ${op.entity}.${op.attribute}（${op.type}${op.maxLength ? `，max ${op.maxLength}` : ''}）`
+      case 'update-attribute':
+        return `${index + 1}. 修改列 ${op.entity}.${op.attribute}（${Object.keys(op.values).join(', ')}）`
+      case 'add-options':
+        return `${index + 1}. 选项集 ${op.entity}.${op.attribute} 追加 ${op.options.map((item) => item.Label).join(', ')}`
+      case 'update-entity':
+        return `${index + 1}. 修改表 ${op.entity}（${Object.keys(op.values).join(', ')}）`
+      case 'view-columns':
+        return `${index + 1}. 视图「${op.view}」+${(op.add ?? []).join(', ') || '无'} -${(op.remove ?? []).join(', ') || '无'}`
+      default:
+        return `${index + 1}. ${op.op}`
+    }
+  })
+  return lines.join('\n')
+}
+
+export function register(ctx, runtime) {
+  return ctx.tools.register({
+    name: 'dv_metadata_write',
+    description:
+      'Change table structure: add/update columns, add option values, rename tables, add/remove view columns. '
+      + 'Every change is prepared as a plan and applied only after confirmation in execute (plans expire in 10 minutes). '
+      + 'Needs `metadata.write` (and `solution.write` when you pass publish). Read the structure with dv_metadata_read first.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['action'],
+      properties: {
+        action: { type: 'string', enum: ACTIONS, description: 'Prepare, inspect or execute a change plan.' },
+        entity: { type: 'string', description: 'Table logical name.' },
+        attribute: { type: 'string', description: 'Column logical name (for update/add-options).' },
+        schemaName: { type: 'string', description: 'New column SchemaName with the maker prefix, e.g. contoso_Region.' },
+        attributeType: { type: 'string', description: 'string (default), memo, integer, decimal, money, boolean, datetime.' },
+        displayName: { type: 'string', description: 'Display name.' },
+        description: { type: 'string', description: 'Description text.' },
+        maxLength: { type: 'integer', description: 'Max length for string/memo.' },
+        precision: { type: 'integer', description: 'Decimal places for decimal/money.' },
+        requiredLevel: { type: 'string', description: 'None (default), Recommended, Required.' },
+        labels: { type: 'array', description: 'Options to add, each "123|显示名".', items: { type: 'string' } },
+        view: { type: 'string', description: 'System view name (for plan-view-columns).' },
+        add: { type: 'array', description: 'Columns to add to the view.', items: { type: 'string' } },
+        remove: { type: 'array', description: 'Columns to remove from the view.', items: { type: 'string' } },
+        language: { type: 'integer', description: 'Label language code (default 1033).' },
+        publish: { type: 'boolean', description: 'Publish after apply (default true; pass false to batch later).' },
+        planId: { type: 'string', description: 'Plan id for show/execute/cancel.' },
+        top: { type: 'integer', description: 'Plan list cap (default 10).' },
+        environment: { type: 'string', description: 'Environment key; the default is used when omitted.' },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['text'],
+        properties: { text: { type: 'string' } },
+      },
+      render(_args, value) {
+        return [{ type: 'text', text: value?.text ?? '' }]
+      },
+    },
+    async execute(args, exec) {
+      const { key, env } = await runtime.findEnv(args)
+      const config = await runtime.cfg()
+      const signal = exec?.signal
+
+      const makePlan = async (ops, summary) => {
+        const plan = await createPlan(runtime, { kind: 'metadata', envKey: key, envUrl: env.url, payload: { ops } })
+        return textOut(`已准备变更计划（未执行任何修改）\n计划 ID：${plan.id}\n环境：${key}（${env.url}）\n\n${summary}\n\n下一步：确认无误后调用 dv_metadata_write action=execute planId=${plan.id} 并批准执行；计划 10 分钟后过期。`)
+      }
+
+      if (args.action === 'plan-add-attribute') {
+        assertCapability(config.policy, key, 'metadata.write')
+        const entity = assertEntityName(args.entity)
+        const schemaName = String(args.schemaName ?? '').trim()
+        if (!/^[A-Za-z][A-Za-z0-9]*_[A-Za-z][A-Za-z0-9]*$/.test(schemaName)) {
+          throw new DvError(`SchemaName 不合法：${schemaName}`, { code: 'bad-args', hint: '形如 contoso_Region（带发布者前缀，仅字母数字）。' })
+        }
+        const type = String(args.attributeType ?? 'string').toLowerCase()
+        const typeSpec = TYPE_MAP[type]
+        if (!typeSpec) throw new DvError(`不支持的列类型：${type}`, { code: 'bad-args', hint: `可用：${Object.keys(TYPE_MAP).join(', ')}。` })
+        const op = {
+          op: 'add-attribute',
+          entity,
+          attribute: schemaName,
+          type,
+          displayName: args.displayName ?? schemaName,
+          maxLength: args.maxLength,
+          precision: args.precision,
+          requiredLevel: args.requiredLevel ?? 'None',
+        }
+        return makePlan([op], `将新增列：${entity}.${schemaName}\n类型：${type}，显示名：${op.displayName}\n提示：新增列会出现在表单/视图前需手动加入；发布后可立即使用。`)
+      }
+
+      if (args.action === 'plan-update-attribute') {
+        assertCapability(config.policy, key, 'metadata.write')
+        const entity = assertEntityName(args.entity)
+        const attribute = String(args.attribute ?? '').trim()
+        if (!attribute) throw new DvError('需要 attribute。', { code: 'bad-args' })
+        const values = {}
+        if (args.displayName) values.displayName = args.displayName
+        if (args.description !== undefined) values.description = args.description
+        if (args.maxLength !== undefined) values.maxLength = clamp(args.maxLength, 1, 1048576)
+        if (args.precision !== undefined) values.precision = clamp(args.precision, 0, 10)
+        if (args.requiredLevel) values.requiredLevel = args.requiredLevel
+        if (Object.keys(values).length === 0) throw new DvError('至少要提供 displayName/description/maxLength/precision/requiredLevel 之一。', { code: 'bad-args' })
+        return makePlan([{ op: 'update-attribute', entity, attribute, values }], `将修改列：${entity}.${attribute}\n${Object.entries(values).map(([field, value]) => `  ${field} → ${value}`).join('\n')}`)
+      }
+
+      if (args.action === 'plan-add-options') {
+        assertCapability(config.policy, key, 'metadata.write')
+        const entity = assertEntityName(args.entity)
+        const attribute = String(args.attribute ?? '').trim()
+        const options = parseLabels(args.labels)
+        if (!attribute) throw new DvError('需要 attribute。', { code: 'bad-args' })
+        if (options.length === 0) throw new DvError('需要 labels（"123|显示名"）。', { code: 'bad-args' })
+        return makePlan([{ op: 'add-options', entity, attribute, options }], `将向选项集 ${entity}.${attribute} 追加 ${options.length} 个值：\n${options.map((item) => `  ${item.Value} = ${item.Label.LocalizedLabels[0].Label}`).join('\n')}\n提示：值一旦写入普通用户无法修改；由全局选项集继承的列需先解除绑定。`)
+      }
+
+      if (args.action === 'plan-update-entity') {
+        assertCapability(config.policy, key, 'metadata.write')
+        const entity = assertEntityName(args.entity)
+        const values = {}
+        if (args.displayName) values.displayName = args.displayName
+        if (args.description !== undefined) values.description = args.description
+        if (Object.keys(values).length === 0) throw new DvError('至少要提供 displayName 或 description。', { code: 'bad-args' })
+        return makePlan([{ op: 'update-entity', entity, values }], `将修改表：${entity}\n${Object.entries(values).map(([field, value]) => `  ${field} → ${value}`).join('\n')}`)
+      }
+
+      if (args.action === 'plan-view-columns') {
+        assertCapability(config.policy, key, 'metadata.write')
+        const entity = assertEntityName(args.entity)
+        const view = String(args.view ?? '').trim()
+        if (!view) throw new DvError('需要 view（系统视图名称）。', { code: 'bad-args' })
+        const add = (args.add ?? []).map(String)
+        const remove = (args.remove ?? []).map(String)
+        if (add.length === 0 && remove.length === 0) throw new DvError('至少提供 add 或 remove 之一。', { code: 'bad-args' })
+        for (const field of [...add, ...remove]) {
+          if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(field)) throw new DvError(`列名不合法：${field}`, { code: 'bad-args' })
+        }
+        return makePlan([{ op: 'view-columns', entity, view, add, remove }], `将编辑视图「${view}」（${entity}）\n新增：${add.join(', ') || '无'}\n移除：${remove.join(', ') || '无'}`)
+      }
+
+      if (args.action === 'list') {
+        const top = Math.min(Number(args.top ?? 10) || 10, 100)
+        const plans = await listPlans(runtime, { kind: 'metadata' })
+        const rows = plans.slice(0, top).map((plan) => ({
+          id: plan.id,
+          env: plan.envKey,
+          status: plan.status,
+          created: plan.createdAt,
+          ops: plan.payload?.ops?.length ?? 0,
+        }))
+        return textOut(`${rows.length} 个元数据计划（共 ${plans.length}）\n${table(rows, [
+          { key: 'id', label: 'plan' },
+          { key: 'env', label: 'env' },
+          { key: 'status', label: 'status' },
+          { key: 'ops', label: 'ops' },
+          { key: 'created', label: 'created' },
+        ])}`)
+      }
+
+      if (args.action === 'show') {
+        const plan = await loadPlanChecked(runtime, args.planId)
+        return textOut(`计划 ${plan.id}\n环境：${plan.envKey}（${plan.envUrl}）\n状态：${plan.status}\n创建：${plan.createdAt} / 过期：${plan.expiresAt}\n\n${describeOps(plan)}`)
+      }
+
+      if (args.action === 'cancel') {
+        const plan = await loadPlanChecked(runtime, args.planId)
+        if (plan.status === 'pending') await finishPlan(runtime, plan, { status: 'canceled' })
+        return textOut(`计划 ${plan.id} 已取消（状态：${plan.status === 'pending' ? 'canceled' : plan.status}）。`)
+      }
+
+      if (args.action === 'execute') {
+        const plan = await loadPlanChecked(runtime, args.planId)
+        assertCapability(config.policy, key, 'metadata.write')
+        try {
+          assertPlanUsable(plan, { envKey: key, envUrl: env.url })
+        } catch (error) {
+          throw error
+        }
+        const confirmed = await runtime.confirm(ctx, exec, {
+          header: '执行元数据变更',
+          question: `应用计划 ${plan.id}？`,
+          detail: `环境：${key}（${env.url}）\n\n${describeOps(plan)}`,
+          exec,
+        })
+        if (!confirmed) return textOut('已取消，未修改任何元数据。')
+        if (args.publish !== false) assertCapability(config.policy, key, 'solution.write')
+        try {
+          const applied = []
+          for (const op of plan.payload.ops) {
+            await applyOp(runtime, ctx, key, env, op, signal, plan.id)
+            applied.push(op.op)
+          }
+          await finishPlan(runtime, plan, { status: 'done', result: { applied } })
+          let published = false
+          if (args.publish !== false) {
+            const entitySet = new Set(plan.payload.ops.map((op) => op.entity))
+            const xml = `<importexportxml>${[...entitySet].map((entity) => `<entities><entity>${entity}</entity></entities>`).join('')}</importexportxml>`
+            await runtime.gateway.request(key, env, {
+              method: 'POST',
+              path: 'PublishXml',
+              body: { ParameterXml: xml },
+              capability: 'solution.write',
+              signal,
+              tool: 'dv_metadata_write',
+              planId: plan.id,
+            })
+            published = true
+          }
+          return textOut(`已应用 ${applied.length} 项变更${published ? '并已发布' : ''}：\n${applied.map((op, index) => `  ${index + 1}. ${op}`).join('\n')}\n\n提示：自定义可能不会出现在现有表单/视图上，请按需加入。`)
+        } catch (error) {
+          await finishPlan(runtime, plan, { status: 'failed', error: error?.message })
+          throw error
+        }
+      }
+
+      throw new DvError(`未知 action：${args.action}`, { code: 'bad-action' })
+    },
+  })
+}
+
+async function loadPlanChecked(runtime, planId) {
+  if (!planId) throw new DvError('需要 planId。', { code: 'bad-args' })
+  return loadPlan(runtime, planId)
+}
+
+async function applyOp(runtime, ctx, key, env, op, signal, planId) {
+  const gateway = runtime.gateway
+  if (op.op === 'add-attribute') {
+    const spec = TYPE_MAP[op.type]
+    const body = {
+      '@odata.type': `Microsoft.Dynamics.CRM.${spec.odata}`,
+      SchemaName: op.attribute,
+      DisplayName: label(op.displayName),
+      RequiredLevel: op.requiredLevel ?? 'None',
+      ...spec.extra(op),
+    }
+    await gateway.request(key, env, {
+      method: 'POST',
+      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')/Attributes`,
+      body,
+      capability: 'metadata.write',
+      signal,
+      tool: 'dv_metadata_write',
+      planId,
+    })
+    return
+  }
+  if (op.op === 'update-attribute') {
+    const current = await gateway.request(key, env, {
+      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')/Attributes(LogicalName='${escape(op.attribute)}')`,
+      capability: 'metadata.read',
+      signal,
+      tool: 'dv_metadata_write',
+    })
+    const attributeType = current.data?.AttributeType
+    const spec = TYPE_MAP[String(attributeType ?? '').toLowerCase()] ?? TYPE_MAP.string
+    const body = { '@odata.type': `Microsoft.Dynamics.CRM.${spec.odata}` }
+    if (op.values.displayName) body.DisplayName = label(op.values.displayName)
+    if (op.values.description !== undefined) body.Description = label(op.values.description)
+    if (op.values.requiredLevel) body.RequiredLevel = op.values.requiredLevel
+    if (op.values.maxLength !== undefined) body.MaxLength = op.values.maxLength
+    if (op.values.precision !== undefined) body.Precision = op.values.precision
+    await gateway.request(key, env, {
+      method: 'PATCH',
+      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')/Attributes(LogicalName='${escape(op.attribute)}')`,
+      body,
+      capability: 'metadata.write',
+      signal,
+      tool: 'dv_metadata_write',
+      planId,
+    })
+    return
+  }
+  if (op.op === 'add-options') {
+    const current = await gateway.request(key, env, {
+      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')/Attributes(LogicalName='${escape(op.attribute)}')/Microsoft.Dynamics.CRM.PicklistAttributeMetadata`,
+      query: { $select: 'LogicalName,OptionSet' },
+      capability: 'metadata.read',
+      signal,
+      tool: 'dv_metadata_write',
+    })
+    const existing = current.data?.OptionSet?.Options ?? []
+    if (current.data?.OptionSet?.IsGlobal) {
+      throw new DvError('该列继承全局选项集，不能在此追加值。', { code: 'global-option-set', hint: '先解除全局绑定或改全局选项集（未提供写工具）。' })
+    }
+    const merged = [...existing.map((item) => ({ Value: item.Value, Label: item.Label })), ...op.options]
+    await gateway.request(key, env, {
+      method: 'PATCH',
+      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')/Attributes(LogicalName='${escape(op.attribute)}')`,
+      body: {
+        '@odata.type': 'Microsoft.Dynamics.CRM.PicklistAttributeMetadata',
+        OptionSet: { Options: merged },
+      },
+      capability: 'metadata.write',
+      signal,
+      tool: 'dv_metadata_write',
+      planId,
+    })
+    return
+  }
+  if (op.op === 'update-entity') {
+    const body = {}
+    if (op.values.displayName) body.DisplayName = label(op.values.displayName)
+    if (op.values.description !== undefined) body.Description = label(op.values.description)
+    await gateway.request(key, env, {
+      method: 'PATCH',
+      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')/EntityDefinition`,
+      body,
+      capability: 'metadata.write',
+      signal,
+      tool: 'dv_metadata_write',
+      planId,
+    })
+    return
+  }
+  if (op.op === 'view-columns') {
+    const response = await gateway.request(key, env, {
+      path: 'savedqueries',
+      query: {
+        $filter: `name eq '${escape(op.view)}' and returnedtypecode eq '${escape(op.entity)}'`,
+        $select: 'name,layoutxml,savedqueryid',
+      },
+      capability: 'metadata.read',
+      signal,
+      tool: 'dv_metadata_write',
+    })
+    const view = response.data?.value?.[0]
+    if (!view) throw new DvError(`找不到视图：${op.view}`, { code: 'not-found', hint: '用 dv_metadata_read resource=views 查看名称。' })
+    const { xml, added, removed } = editViewColumns(view.layoutxml ?? '', op.entity, op.add ?? [], op.remove ?? [])
+    await gateway.request(key, env, {
+      method: 'PATCH',
+      path: `savedqueries(${view.savedqueryid})`,
+      body: { layoutxml: xml },
+      capability: 'metadata.write',
+      signal,
+      tool: 'dv_metadata_write',
+      planId,
+    })
+    if (added.length || removed.length) {
+      ctx.log?.info?.(`[d365-agent] view ${op.view}: +${added.join(',')} -${removed.join(',')}`)
+    }
+    return
+  }
+  throw new DvError(`未知操作：${op.op}`, { code: 'bad-plan' })
+}

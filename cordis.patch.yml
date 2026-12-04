@@ -1,0 +1,33 @@
+# dsh-d365-agent (host plugin).
+#
+# Configuration
+# ------------
+# `dataDir` holds everything this plugin writes: environment definitions,
+# policy overrides, plans, audit logs and artifacts. When unset it resolves to
+# $D365_AGENT_HOME, then <home>/.d365-agent.
+#
+# Environments are edited through `dv_env` (or hand-edited in
+# <dataDir>/config.json). Secrets live in <dataDir>/secrets.json and are never
+# written into config.json. Per-value resolution order is
+#   1. the inline value (tenantId / clientId / clientSecret)
+#   2. <dataDir>/secrets.json
+#   3. the variable named by <kind>Env
+#   4. D365_<ENV>_<KIND>          e.g. D365_DEV_CLIENT_SECRET
+#   5. D365_<KIND>                e.g. D365_CLIENT_SECRET
+- insert:
+    - id: dsh-d365-agent
+      name: 'dsh-d365-agent'
+      config:
+        # dataDir: 'C:\path\to\d365-agent-data'
+        defaultEnvironment: ''
+        timeoutMs: 60000
+        maxRecords: 200
+        environments: {}
+        # environments:
+        #   dev:
+        #     url: 'https://contoso-dev.crm5.dynamics.com'
+        #     label: Dev
+        #     cloud: public
+        #     tenantIdEnv: D365_TENANT_ID
+        #     clientIdEnv: D365_DEV_CLIENT_ID
+        #     clientSecretEnv: D365_DEV_CLIENT_SECRET
