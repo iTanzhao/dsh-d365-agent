@@ -245,7 +245,7 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_env` | 环境注册、连通性检查、编辑 | —（本地） | — | 否 |
 | `dv_query` | 查询记录；支持 OData 与 FetchXML；分页、计数、分组 | `data.read` | 是 | 否 |
 | `dv_write` | 创建/更新/按备用键 upsert；N:1 绑定；N:N 关联 | `data.write` | 是（≤1000/批） | 是 |
-| `dv_delete` | 按 ids 删除；级联行为沿用关系中配置的 cascade 设置 | `data.delete` | 是 | 是 |
+| `dv_delete` | 按 ids 删除（≤1000，一次确认）；按 filter 删除走「预览计划→执行」，执行时复算、超上限中止；级联行为沿用关系中配置的 cascade 设置 | `data.delete` | 是 | 是 |
 | `dv_access` | 分享、改分享、取消分享、改所有者 | `data.access` | 是 | 是 |
 | `dv_metadata_read` | 任意元数据资源读取 | `metadata.read` | 是 | 否 |
 | `dv_metadata_write` | 字段、选项值、视图列、窗体、实体、关系、键 | `metadata.write` | 是 | 是 + 影响分析 |

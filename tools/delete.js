@@ -1,39 +1,124 @@
 /**
- * `dv_delete` — delete explicit records.
+ * `dv_delete` — delete records.
  *
- * The design fixes three limits: ids only (never a filter), no filter-based
- * bulk delete, and cascade behavior follows the relationship's cascade
- * configuration — which is exactly why the card names the environment and the
- * count instead of pretending deletion is scoped to the listed rows.
+ * Two modes, both gated by `data.delete`:
+ *
+ * 1. `ids` / `record`: the caller names the rows. One card, one confirmation,
+ *    ids only (at most 1000). Never a filter: a filter typed in a chat message
+ *    can drift from what the person believes it means.
+ * 2. `plan-filter` → `execute`: a filter is allowed only through the plan
+ *    flow. The plan is a preview — the matching count and a sample of ids are
+ *    shown before anything is deleted — and execution re-evaluates the filter,
+ *    so the rows deleted are the rows that match at execution time, capped
+ *    (default 5000) so a broad filter cannot quietly empty a table.
+ *
+ * Cascade behavior always follows the relationship's cascade configuration,
+ * which is why every card names the environment and the count instead of
+ * pretending deletion is scoped to the listed rows.
  */
 import { DvError } from '../lib/errors.js'
 import { assertEntityName, assertRecordKey, table } from '../lib/format.js'
+import { assertPlanUsable, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
 import { assertCapability } from '../lib/policy.js'
 import { textOut } from '../lib/tool-runtime.js'
 
 const MAX_IDS = 1000
+const MAX_FILTER = 5000
+const SAMPLE = 10
 
 function setOf(entity) {
   const name = assertEntityName(entity)
   return /s$/i.test(name) ? name : `${name}s`
 }
 
+function chunk(list, size) {
+  const out = []
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size))
+  return out
+}
+
+function filterOf(value) {
+  const text = String(value ?? '').trim()
+  if (!text) {
+    throw new DvError('按筛选删除需要 filter（OData $filter 表达式，不带 $filter= 前缀）。', {
+      code: 'bad-args',
+      hint: '例如 "statecode eq 0 and createdon lt 2025-01-01"。',
+    })
+  }
+  return text
+}
+
+/**
+ * Resolve the set name and primary id attribute from metadata instead of
+ * assuming `<entity>id`: custom tables and irregular plurals (opportunities)
+ * make the guess wrong, and a wrong `$select` would be the third
+ * "property not found" in a row.
+ */
+async function entityInfo(runtime, key, env, entity, signal) {
+  const candidates = [assertEntityName(entity)]
+  if (/s$/i.test(candidates[0])) candidates.push(candidates[0].slice(0, -1))
+  for (const logical of candidates) {
+    try {
+      const response = await runtime.gateway.request(key, env, {
+        path: `EntityDefinitions(LogicalName='${logical}')`,
+        query: { $select: 'LogicalName,EntitySetName,PrimaryIdAttribute' },
+        capability: 'metadata.read',
+        signal,
+        tool: 'dv_delete',
+      })
+      const data = response?.data ?? {}
+      return {
+        logical,
+        set: data.EntitySetName ?? setOf(logical),
+        idName: data.PrimaryIdAttribute ?? `${logical}id`,
+      }
+    } catch (error) {
+      if (/^Dataverse 返回 404/.test(String(error?.message ?? ''))) continue
+      throw error
+    }
+  }
+  throw new DvError(`找不到表 ${entity} 的元数据。`, {
+    code: 'entity-not-found',
+    hint: '用逻辑名（account）或集合名（accounts），或先跑 dv_metadata_read entities 确认。',
+  })
+}
+
+async function matching(runtime, key, env, set, idName, filter, top, signal) {
+  const response = await runtime.gateway.request(key, env, {
+    path: set,
+    query: { $select: idName, $filter: filter, $top: top },
+    capability: 'data.read',
+    signal,
+    tool: 'dv_delete',
+  })
+  const rows = Array.isArray(response?.data?.value) ? response.data.value : []
+  return rows.map((row) => row?.[idName]).filter(Boolean)
+}
+
 export function register(ctx, runtime) {
   return ctx.tools.register({
     name: 'dv_delete',
     description:
-      'Delete records by explicit ids (at most 1000). Cascades follow each relationship\'s cascade setting, '
-      + 'so related rows may be removed too. Needs `data.delete`; a filter-based delete is intentionally not supported. '
-      + 'Use dv_query count first to see what shares this record.',
+      'Delete records: by explicit ids (at most 1000, one confirmation), or by a filter through the plan flow '
+      + '(`plan-filter` returns a preview with count and sample ids; `execute` re-evaluates the filter and deletes, '
+      + '`max` capped at 5000 by default). Cascades follow each relationship\'s cascade setting, so related rows may '
+      + 'be removed too. Needs `data.delete`.',
     parameters: {
       type: 'object',
       additionalProperties: false,
       required: ['action', 'entity'],
       properties: {
-        action: { type: 'string', enum: ['ids', 'record'], description: 'ids: list of GUIDs; record: one id.' },
+        action: {
+          type: 'string',
+          enum: ['ids', 'record', 'plan-filter', 'execute'],
+          description: 'ids/record: explicit rows, confirmed here; plan-filter: preview rows matching a filter; execute: run a pending plan.',
+        },
         entity: { type: 'string', description: 'Entity logical name (account) or collection name (accounts).' },
-        ids: { type: 'array', items: { type: 'string' }, description: 'Up to 1000 record GUIDs.' },
+        ids: { type: 'array', items: { type: 'string' }, description: 'Up to 1000 record GUIDs (action=ids).' },
         id: { type: 'string', description: 'Single record GUID for action=record.' },
+        filter: { type: 'string', description: 'OData $filter expression (action=plan-filter), without the $filter= prefix.' },
+        max: { type: 'integer', description: `Safety cap for plan-filter (default 5000, max 5000).` },
+        planId: { type: 'string', description: 'Plan id returned by action=plan-filter (action=execute).' },
         environment: { type: 'string', description: 'Environment key; the default is used when omitted.' },
       },
     },
@@ -50,9 +135,13 @@ export function register(ctx, runtime) {
     },
     async execute(args, exec) {
       const { key, env } = await runtime.findEnv(args)
-      const set = setOf(args.entity)
       const config = await runtime.cfg()
       assertCapability(config.policy, key, 'data.delete')
+
+      if (args.action === 'plan-filter') return planFilter({ runtime, key, env, args, exec })
+      if (args.action === 'execute') return executePlan({ runtime, key, env, args, exec })
+
+      const set = setOf(args.entity)
 
       const listed = args.action === 'ids' ? (args.ids ?? []) : [args.id]
       const ids = listed.filter((value) => value !== undefined && value !== null).map(assertRecordKey)
@@ -64,7 +153,7 @@ export function register(ctx, runtime) {
       const confirmed = await runtime.confirm(ctx, exec, {
         header: `删除 ${set}`,
         question: `删除 ${key}（${env.url}）中的 ${ids.length} 条 ${set} 记录？`,
-        detail: `ids:\n${ids.slice(0, 20).join('\n')}${ids.length > 20 ? `\n… 共 ${ids.length} 条` : ''}\n\n注意：级联删除按关系设置生效，相关记录可能一并删除；本机不做额外级联，也不提供按条件批量删除。`,
+        detail: `ids:\n${ids.slice(0, 20).join('\n')}${ids.length > 20 ? `\n… 共 ${ids.length} 条` : ''}\n\n注意：级联删除按关系设置生效，相关记录可能一并删除；按条件删除请改用 action=plan-filter 的预览流程。`,
         exec,
       })
       if (!confirmed) return textOut('已取消，未删除任何记录。')
@@ -93,4 +182,87 @@ export function register(ctx, runtime) {
       ])}`)
     },
   })
+}
+
+async function planFilter({ runtime, key, env, args, exec }) {
+  const filter = filterOf(args.filter)
+  const info = await entityInfo(runtime, key, env, args.entity, exec?.signal)
+  const cap = Math.min(Number.isSafeInteger(args.max) && args.max > 0 ? args.max : MAX_FILTER, MAX_FILTER)
+  const count = await runtime.gateway.count(key, env, info.set, { query: { $filter: filter }, signal: exec?.signal, tool: 'dv_delete' })
+  if (count > cap) {
+    throw new DvError(`筛选匹配 ${count} 条，超过上限 ${cap} 条，未生成计划。`, {
+      code: 'too-many-matches',
+      hint: '收窄 filter，或显式传 max（上限 5000）；不要靠一次删除清空整表。',
+    })
+  }
+  const sample = await matching(runtime, key, env, info.set, info.idName, filter, Math.min(SAMPLE, count), exec?.signal)
+  const plan = await createPlan(runtime, {
+    kind: 'delete-filter',
+    envKey: key,
+    envUrl: env.url,
+    payload: { entity: info.logical, set: info.set, idName: info.idName, filter, cap },
+  })
+  const lines = [
+    '已准备删除计划（未删除任何记录）',
+    `计划 ID：${plan.id}`,
+    `环境：${key}（${env.url}）`,
+    `筛选：${filter}`,
+    `匹配：${count} 条（上限 ${cap}）`,
+  ]
+  if (sample.length) lines.push(`样例 id：\n${sample.join('\n')}${count > sample.length ? `\n… 共 ${count} 条` : ''}`)
+  lines.push('', `下一步：核对后用 dv_delete action=execute planId=${plan.id} 执行；计划 10 分钟内有效，执行时会按当前数据重新计算匹配。`)
+  return textOut(lines.join('\n'))
+}
+
+async function executePlan({ runtime, key, env, args, exec }) {
+  if (!args.planId) throw new DvError('需要 planId。', { code: 'bad-args' })
+  const plan = await loadPlan(runtime, args.planId)
+  if (plan.kind !== 'delete-filter') {
+    throw new DvError(`计划 ${plan.id} 不是删除计划（${plan.kind}）。`, { code: 'plan-kind', hint: '用 dv_delete action=plan-filter 生成删除计划。' })
+  }
+  assertPlanUsable(plan, { envKey: key, envUrl: env.url })
+  const payload = plan.payload ?? {}
+  const { filter, cap } = payload
+  const info = await entityInfo(runtime, key, env, args.entity, exec?.signal)
+  if (payload.set !== info.set) {
+    throw new DvError(`计划 ${plan.id} 针对的是 ${payload.set ?? '?'}，不是 ${info.set}。`, { code: 'plan-entity-mismatch' })
+  }
+  const count = await runtime.gateway.count(key, env, info.set, { query: { $filter: filter }, signal: exec?.signal, tool: 'dv_delete' })
+  if (count > cap) {
+    await finishPlan(runtime, plan, 'aborted', { reason: 'recount-exceeded-cap', count, cap })
+    throw new DvError(`执行前复算匹配 ${count} 条，超过计划上限 ${cap} 条，已中止。`, { code: 'too-many-matches' })
+  }
+  if (count === 0) {
+    await finishPlan(runtime, plan, 'executed', { deleted: 0 })
+    return textOut('执行前复算匹配 0 条，没有记录需要删除。')
+  }
+
+  const ids = await matching(runtime, key, env, info.set, payload.idName ?? info.idName, filter, count, exec?.signal)
+  const outcomes = []
+  for (const batch of chunk(ids, MAX_IDS)) {
+    for (const [index, id] of batch.entries()) {
+      try {
+        await runtime.gateway.request(key, env, {
+          method: 'DELETE',
+          path: `${info.set}(${id})`,
+          capability: 'data.delete',
+          signal: exec?.signal,
+          tool: 'dv_delete',
+          planId: plan.id,
+        })
+        outcomes.push({ index, id, status: 'deleted' })
+      } catch (error) {
+        outcomes.push({ index, id, status: 'failed', error: error?.message ?? String(error) })
+      }
+    }
+  }
+  const deleted = outcomes.filter((item) => item.status === 'deleted').length
+  const failed = outcomes.length - deleted
+  await finishPlan(runtime, plan, 'executed', { deleted, failed, filter })
+  const lines = [`删除完成（计划 ${plan.id}）：成功 ${deleted}，失败 ${failed}。`, `筛选：${filter}`]
+  if (failed) lines.push(table(outcomes.filter((item) => item.status === 'failed'), [
+    { key: 'id', label: 'id' },
+    { key: 'error', label: '错误' },
+  ]))
+  return textOut(lines.join('\n'))
 }

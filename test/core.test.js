@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { resolveDataDir } from '../lib/config.js'
+import { readSecrets, removeEnvironmentSecrets, resolveDataDir, saveEnvironmentSecrets } from '../lib/config.js'
 import { Runtime } from '../lib/tool-runtime.js'
 import { assertCapability, effectiveCapabilities } from '../lib/policy.js'
 import { assertPlanUsable, createPlan, finishPlan, PLAN_TTL_MS } from '../lib/plans.js'
@@ -74,4 +74,14 @@ test('the DSH profile directory is used only when it already holds data', async 
     else process.env.DSH_PROFILE_DIR = previousProfile
     if (previousHome !== undefined) process.env.D365_AGENT_HOME = previousHome
   }
+})
+
+test('removing an environment clears its saved secrets, case-insensitively', async () => {
+  const { instance: rt } = await runtime()
+  await saveEnvironmentSecrets(rt.dataDir, 'Demo', { clientSecret: 's3cret' })
+  await saveEnvironmentSecrets(rt.dataDir, 'other', { clientSecret: 'keep' })
+  assert.equal(await removeEnvironmentSecrets(rt.dataDir, 'demo'), true)
+  const secrets = await readSecrets(rt.dataDir)
+  assert.deepEqual(Object.keys(secrets.environments ?? {}), ['other'])
+  assert.equal(await removeEnvironmentSecrets(rt.dataDir, 'missing'), false)
 })

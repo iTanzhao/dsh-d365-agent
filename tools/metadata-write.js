@@ -329,7 +329,9 @@ async function applyOp(runtime, ctx, key, env, op, signal, planId) {
       '@odata.type': `Microsoft.Dynamics.CRM.${spec.odata}`,
       SchemaName: op.attribute,
       DisplayName: label(op.displayName),
-      RequiredLevel: op.requiredLevel ?? 'None',
+      // RequiredLevel is an AttributeRequiredLevelManagedProperty: the wire shape is
+      // `{ Value: 'None' }`, a bare string is rejected with an OData deserialization error.
+      RequiredLevel: { Value: op.requiredLevel ?? 'None' },
       ...spec.extra(op),
     }
     await gateway.request(key, env, {

@@ -72,12 +72,20 @@ export function register(ctx, runtime) {
         const filter = args.name
           ? `LogicalName eq '${escape(args.name)}'`
           : args.filter
-        const { value, truncated } = await page('EntityDefinitions', {
-          $select: args.select ?? 'LogicalName,SchemaName,EntitySetName,IsCustomEntity,IsManaged',
-          ...(filter ? { $filter: filter } : {}),
-          $orderby: 'LogicalName',
+        // `EntityDefinitions` supports `$select` / `$filter` only: metadata rows are not
+        // paged server-side, so `$top` and `$orderby` are rejected ("query parameter not supported").
+        const response = await runtime.gateway.request(key, env, {
+          path: 'EntityDefinitions',
+          query: {
+            $select: args.select ?? 'LogicalName,SchemaName,EntitySetName,IsCustomEntity,IsManaged',
+            ...(filter ? { $filter: filter } : {}),
+          },
+          capability: 'metadata.read',
+          signal,
+          tool: 'dv_metadata_read',
         })
-        return textOut(`${value.length} 张表${truncated ? '（已截断）' : ''}\n${json(value.map((row) => ({ ...row })))}`)
+        const value = response.data?.value ?? []
+        return textOut(`${value.length} 张表\n${json(value.map((row) => ({ ...row })))}`)
       }
 
       if (!args.entity) {
@@ -123,14 +131,14 @@ export function register(ctx, runtime) {
 
       if (args.resource === 'option_sets') {
         if (args.name) {
+          // GlobalOptionSetDefinitions does not support `$filter`; address the set by name.
           const response = await runtime.gateway.request(key, env, {
-            path: 'GlobalOptionSetDefinitions',
-            query: { $filter: `Name eq '${escape(args.name)}'` },
+            path: `GlobalOptionSetDefinitions(Name='${escape(args.name)}')`,
             capability: 'metadata.read',
             signal,
             tool: 'dv_metadata_read',
           })
-          return textOut(json(response.data?.value ?? response.data))
+          return textOut(json(response.data))
         }
         if (!args.attribute) {
           throw new DvError('option_sets 需要 name（全局选项集）或 entity+attribute（本地选项集）。', { code: 'bad-args' })
