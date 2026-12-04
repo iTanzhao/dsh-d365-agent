@@ -50,11 +50,11 @@
 
 | 步 | 调用 | 期望 |
 |---|---|---|
-| 4a | `dv_whoami` 拿当前 systemuserid | 有 id |
-| 4b | `dv_access` action=check：record=场景 3 的一条 account，principal=当前用户 | 返回既有访问级别（读/写/追加…） |
-| 4c | `dv_access` action=grant `ReadAccess` 给另一用户（或团队） | 确认后生效 |
-| 4d | 再 check | 级别变化与 4c 一致 |
-| 4e | `dv_access` action=revoke | 撤销后 check 回到基线 |
+| 4a | `dv_query` systemusers（挑一个真实同事，非应用用户） | 有 id 与 domainname |
+| 4b | `dv_access` action=check：record=一条测试 account，principal=该同事 | 「没有直接分享权限」 |
+| 4c | `dv_access` action=grant `ReadAccess` 给该同事 | 确认后生效 |
+| 4d | 再 check | `ReadAccess` |
+| 4e | `dv_access` action=revoke | 撤销后 check 回到「没有直接分享权限」 |
 
 **通过**：check 输出能直接回答「为什么看不到」；动作写审计。
 
@@ -85,16 +85,18 @@
 
 | # | 场景 | 结果 | 证据（关键输出/错误码） | 问题单 |
 |---|---|---|---|---|
-| 1 | 查询 | ✅/❌ | | |
-| 2 | 元数据 | | | |
-| 3 | 批量 | | | |
-| 4 | 权限 | | | |
-| 5 | 状态 | | | |
-| 6 | 失败路径 | | | |
+| 1 | 查询 | ✅ | `count` 带 filter 用 `$apply` 修复后返回 0；sample/group/FetchXML 正常 | 无 |
+| 2 | 元数据 | ✅ | 加列 `new_AcceptanceNote`（plan-mx8l4v6s-52fa8127）→ 发布 → `attributes` 见 `new_acceptancenote`；`entities`/`option_sets` 的 `$select` 限制已修 | 无 |
+| 3 | 批量 | ✅ | 建 20 条→删 20；建 5 条→`plan-filter` 预览 5→删 5；count 前后 20→0、5→0 | 无 |
+| 4 | 权限 | ✅ | check 无权限 → grant`ReadAccess`(204) → check`ReadAccess` → revoke(204) → check 无权限；测试账号已删 | 无（修了 3 处 API 形状） |
+| 5 | 状态 | ⏭ 跳过 | Demo 组织无 `incident`/`opportunity` 表（查询 404） | 记入 P1 |
+| 6 | 失败路径 | ⬜ 待跑 | — | — |
 
 **总体通过条件**：6 个场景中 1–4 必须全过；5、6 允许带问题单通过（记入 P1）。通过后把本节替换进 `docs/architecture.md` §11。
 
 ## 执行记录
 
-- 基线：`git log --oneline -1` = `f1582f7 chore: baseline v0.1.0`，`dv_env list` 见 `docs/acceptance.md` 附件或聊天记录。
-- 待清理：场景 2 的测试列、场景 3 的测试账号（若删除步骤失败）。
+- 基线：`git log --oneline -1` = `f1582f7 chore: baseline v0.1.0`。
+- 环境：Demo `https://contoso-dev.crm5.dynamics.com`，应用用户 Contoso-D365-App，角色 System Administrator + System Customizer。
+- 清理：场景 3 的 `dsh-acceptance-*`、`dsh-filter-*`、场景 4 的 `dsh-share-01` 均已删除；场景 2 的测试列 `new_AcceptanceNote` 留在组织里（如不要，按 P1 的删列流程处理）。
+- 本轮修掉的产品 bug：`count` 的 `$apply`、`EntityDefinitions` 只支持 `$select`/`$filter`、全局选项集按 name 走路径、`RequiredLevel` 必须是 `{Value}` 对象、`dv_access` 三个动作的 API 形状（unbound + 实体引用 Target + `Revokee`）、`RetrievePrincipalAccess` 返回字符串 `"None"`。
