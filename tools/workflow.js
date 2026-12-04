@@ -4,17 +4,19 @@
  * All of them live in the `workflows` table and are told apart by `category`:
  * a business rule and a workflow are the same row type, so "why did this rule
  * not fire" and "why did this workflow not run" are answered from one place.
- * Read-only on purpose: activating/deactivating is a `workflow.write` class this
- * plugin does not expose yet, and a wrong flip changes behaviour for every user.
+ * Activation is a `workflow.write` change: set-state flips the definition row
+ * (0/1 draft, 1/2 activated) after a confirmation card, then reads it back.
+ * Flipping a live process changes behaviour for every user — the card says so.
  *
  * `primaryentity: none` is normal — it means the process is not bound to one
  * table (actions, modern flows, some business rules).
  */
 import { DvError } from '../lib/errors.js'
 import { table, kv, json, firstLine } from '../lib/format.js'
+import { assertCapability } from '../lib/policy.js'
 import { textOut } from '../lib/tool-runtime.js'
 
-const ACTIONS = ['list', 'show']
+const ACTIONS = ['list', 'show', 'set-state']
 
 /** category picklist on `workflow`. */
 const CATEGORY = {
@@ -51,15 +53,15 @@ export function register(ctx, runtime) {
     name: 'dv_workflow',
     description:
       'Read classic workflows, business rules, actions and business process flows from the `workflows` table: '
-      + 'list by table/category/state/name, or show one with its triggers, scope, mode and definition. '
-      + 'Read-only — activating/deactivating needs `workflow.write`, which this plugin does not expose yet. '
-      + 'Needs `data.read`.',
+      + 'list by table/category/state/name, show one with its triggers, scope and definition, or set-state to activate/deactivate it. '
+      + 'set-state needs `workflow.write` and a confirmation: a wrong flip changes behaviour for every user.',
     parameters: {
       type: 'object',
       additionalProperties: false,
       required: ['action'],
       properties: {
-        action: { type: 'string', enum: ACTIONS, description: 'list / show.' },
+        action: { type: 'string', enum: ACTIONS, description: 'list / show / set-state.' },
+        activate: { type: 'boolean', description: 'For set-state: true activates, false deactivates.' },
         id: { type: 'string', description: 'workflowid GUID for show.' },
         name: { type: 'string', description: 'Process name (contains match for list; exact for show).' },
         entity: { type: 'string', description: 'Bound table logical name, e.g. account (primaryentity).' },
@@ -207,6 +209,81 @@ export function register(ctx, runtime) {
           lines.push('', '提示：加 raw=true 可看 xaml/clientdata 定义。只读工具，激活/停用请在 maker 界面操作。')
         }
         return textOut(lines.join('\n'))
+      }
+
+      if (args.action === 'set-state') {
+        const config = await runtime.cfg()
+        assertCapability(config.policy, key, 'workflow.write')
+        if (typeof args.activate !== 'boolean') {
+          throw new DvError('set-state 需要 activate=true 或 false。', { code: 'bad-args' })
+        }
+        if (!args.id && !args.name) throw new DvError('set-state 需要 id 或 name。', { code: 'bad-args' })
+        let row
+        if (args.id) {
+          if (!isGuid(args.id)) throw new DvError('id 不是 GUID。', { code: 'bad-args' })
+          const response = await runtime.gateway.request(key, env, {
+            method: 'GET',
+            path: `workflows(${args.id})`,
+            query: { $select: 'workflowid,name,category,type,statecode,primaryentity' },
+            capability: 'data.read',
+            signal,
+            tool,
+          })
+          row = response?.data
+        } else {
+          const response = await runtime.gateway.request(key, env, {
+            method: 'GET',
+            path: 'workflows',
+            query: {
+              $filter: `name eq '${esc(args.name)}'`,
+              $select: 'workflowid,name,category,type,statecode,primaryentity',
+              $top: 5,
+            },
+            capability: 'data.read',
+            signal,
+            tool,
+          })
+          const rows = response?.data?.value ?? []
+          if (!rows.length) throw new DvError(`找不到流程「${args.name}」。`, { code: 'workflow-not-found', hint: '用 dv_workflow list name=<片段> 找名字。' })
+          row = rows.find((item) => item.type === 1) ?? rows[0]
+          if (!row) throw new DvError('读不到流程记录。', { code: 'workflow-not-found' })
+        }
+        if (![0, 2, 3, 4].includes(Number(row.category))) {
+          throw new DvError(`该类别不支持在工具里切换状态：${CATEGORY[row.category] ?? row.category}`, {
+            code: 'workflow-category',
+            hint: '云流/桌面流请在 Power Automate 里停用；对话流不支持。',
+          })
+        }
+        const becoming = args.activate
+          ? { statecode: 1, statuscode: 2 }
+          : { statecode: 0, statuscode: 1 }
+        if (row.statecode === becoming.statecode) {
+          return textOut(`「${row.name}」已经是${args.activate ? '激活' : '停用'}状态（${STATE[row.statecode] ?? row.statecode}），未做修改。`)
+        }
+        const confirmed = await runtime.confirm(ctx, exec, {
+          header: args.activate ? '激活流程' : '停用流程',
+          question: `${args.activate ? '激活' : '停用'}「${row.name}」？`,
+          detail: `环境：${key}（${env.url}）\n类别：${CATEGORY[row.category] ?? row.category}\n当前状态：${STATE[row.statecode] ?? row.statecode} → ${args.activate ? '已激活' : '草稿'}\n\n影响：这条${CATEGORY[row.category] ?? '流程'}对所有用户立即生效；停用会让它不再触发，激活会让它立刻开始执行。`,
+          exec,
+        })
+        if (!confirmed) return textOut('已取消，未修改流程。')
+        await runtime.gateway.request(key, env, {
+          method: 'PATCH',
+          path: `workflows(${row.workflowid})`,
+          body: becoming,
+          capability: 'workflow.write',
+          signal,
+          tool,
+        })
+        const after = await runtime.gateway.request(key, env, {
+          method: 'GET',
+          path: `workflows(${row.workflowid})`,
+          query: { $select: 'statecode,statuscode,type' },
+          capability: 'data.read',
+          signal,
+          tool,
+        })
+        return textOut(`已${args.activate ? '激活' : '停用'}「${row.name}」（${row.workflowid}）\n当前状态：${STATE[after?.data?.statecode] ?? after?.data?.statecode}（type=${after?.data?.type}）\n\n提示：激活副本（type=2）由平台维护，工具里看到同名两行是正常的。`)
       }
 
       throw new DvError(`未知 action：${args.action}`, { code: 'bad-action' })

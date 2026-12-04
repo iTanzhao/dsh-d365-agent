@@ -142,7 +142,7 @@
 | ID | 业务语言 | 覆盖操作 | 默认 | 风险 |
 |---|---|---|---|---|
 | `data.read` | 读取业务数据 | 查询、统计、按主键读 | 开 | 低 |
-| `data.write` | 新增/修改记录 | create、update、upsert | dev 开，prod 关 | 中 |
+| `data.write` | 新增/修改记录 | create、update、upsert | 关 | 中 |
 | `data.delete` | 删除记录 | 单条/批量删除（级联删除由关系设置决定） | 关 | 高 |
 | `data.access` | 分享与分配 | GrantAccess、ModifyAccess、RevokeAccess、Assign | 关 | 高 |
 | `metadata.read` | 查看表结构 | 表、字段、关系、窗体、视图、选项集 | 开 | 低 |
@@ -150,15 +150,17 @@
 | `solution.write` | 解决方案与发布 | 建改方案、增删组件、发布、导入导出 | 关 | 高 |
 | `security.write` | 安全配置 | 角色、团队、成员、权限组合 | 关 | 高 |
 | `message.invoke` | 调用平台消息 | 未归类 action/function | 关 | 按消息 |
+| `workflow.write` | 自动化开关 | 激活/停用工作流、业务规则 | 关 | 高 |
+| `plugin.write` | 插件注册 | 插件步骤、映像的增删改与启停 | 关 | 高 |
 | `ops.read` | 诊断与作业查看 | 跟踪日志、异步作业、健康度 | 开 | 低 |
 | `ops.write` | 作业控制 | 取消作业 | 关 | 中 |
 | `data.migrate` | 跨环境迁移 | 读源环境 + 写目标环境 | 关 | 高 |
 
-**不做内置环境分级**：不区分生产/测试，所有环境一视同仁；矩阵默认值只作初始填充（`data.write` 默认关），是否开启完全由使用者决定。
+**不做内置环境分级**：不区分生产/测试，所有环境一视同仁；矩阵默认值只作初始填充（写类默认关），是否开启完全由使用者决定。
 
 **策略按操作系统用户隔离**：环境、能力矩阵、审计各 OS 用户一份，互不共享；同机其他用户既看不到也改不了你的策略。
 
-> `dv_workflow` / `dv_pluginreg`（5.5 定稿）落地时需另加 `workflow.write`、`plugin.write` 两个操作类；其余新增原语沿用上表。
+> 新增原语若引入新的风险面（如建表、建关系沿用 `metadata.write`），必须先在此表登记操作类，否则 `assertCapability` 会以「未知操作类」拒绝——权限永远按操作类判，不按工具名判。
 
 ### 4.3 判定流程
 
@@ -257,8 +259,8 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_diag` | 跟踪日志、失败作业摘要、跟踪开关提示（已实现） | `ops.read` | 是 | 否 |
 | `dv_audit` | 审计记录列表、单记录变更时间线（改前改后）；空结果提示"审计未开启"（已实现） | `data.read` | 是 | 否 |
 | `dv_view` | 系统视图：建 / 改（改名、加列、删列）/ 删；默认发布（已实现） | `metadata.write`（发布另需 `solution.write`） | 否 | 是 |
-| `dv_workflow` | 经典工作流 / 业务规则 / 操作 / 业务过程流：列表、show 含触发器/范围/定义（已实现，只读） | `data.read` | 是 | 否 |
-| `dv_pluginreg` | 插件程序集 / 类型 / 步骤 / 映像：列表与步骤详情（已实现，只读） | `data.read` | 是 | 否 |
+| `dv_workflow` | 经典工作流 / 业务规则 / 操作 / 业务过程流：列表、show 含触发器/范围/定义、activate/deactivate（已实现） | `data.read` / `workflow.write` | 是 | 否 |
+| `dv_pluginreg` | 插件程序集 / 类型 / 步骤 / 映像：查询 + create-step / set-step-state / update-step / delete-step / add-image / delete-image（已实现） | `data.read` / `plugin.write` | 是 | 否 |
 | `dv_form` | 主窗体 FormXml：list / show / 加字段 / 删字段 / 改显示名；默认发布（已实现；只支持主窗体） | `metadata.write`（发布另需 `solution.write`） | 否 | 是 |
 | `dv_import` | CSV 导入（平台引擎：Parse→Transform→ImportRecords）与导出、状态（已实现） | `data.write` / `data.read` | 是 | 是 |
 | `dv_diff` | 两环境元数据对照：表 / 列（类型、必填、长度）/ 选项集值 / 视图列；两端在进程内读完只回差异（已实现） | `metadata.read`（两端） | 是 | 否 |
@@ -300,16 +302,14 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_webresource` | webresource 增删改查、发布、挂方案 | 改 JS、换图标、上传图片 | `metadata.write` + `solution.write` | P0 | 开发者日常；内容走本地路径，不收 base64 |
 | `dv_search` | Dataverse search | 全文搜客户 | `data.read` | P1（✅ 已实现 `query`，需环境开启相关性搜索） | `contains()` 在大量数据上不可用 |
 | `dv_org` | organization 设置 | 组织版本、插件跟踪、附件上限 | `data.read` | P1（✅ 已实现 `show`，只读；写设置仍走管理界面） | 管理员日常，但不属于表结构 |
-| `dv_workflow` | 经典工作流 / 业务规则 / 动作 | 这个流程为什么没跑 | `metadata.read` + `workflow.write` | P1 | 需新增操作类 |
-| `dv_pluginreg` | 插件类型 / 步骤 / 映像 | 改 filtering attributes、加 image | `plugin.write` | P1 | 需新增操作类 |
+| `dv_workflow` | 经典工作流 / 业务规则 / 动作：列表、show 含触发器/范围/定义、activate/deactivate | 这个流程为什么没跑 | `data.read` / `workflow.write` | P1（✅ 已实现读 + 启停） | 业务规则与工作流同一张表，靠 category 区分；云流定义不在这些列 |
+| `dv_pluginreg` | 插件类型 / 步骤 / 映像：查询 + 建步骤、启停、改过滤列、加/删映像 | 改 filtering attributes、加 image | `data.read` / `plugin.write` | P1（✅ 已实现读 + 写动作） | 步骤的表来自 sdkmessagefilter 展开；Create 消息没有预映像（平台限制） |
 | `dv_snapshot` / `dv_diff` | 元数据快照与环境差异 | dev 和 sit 差了什么 | `metadata.read` | P1（`dv_diff` ✅ 已实现；快照未做） | 只读，价值高、风险低；原始行不出进程，只回差异 |
 | `dv_assess` | 导入影响：层覆盖、组件缺失、选项值丢失 | 这个方案导到 UAT 会不会炸 | `metadata.read` | P1（✅ 已实现；仅非托管源包可导出，托管包只给"无法导出"提示） | 只读，导入前必查 |
 | `dv_duplicate` | 重复检测规则、RetrieveDuplicates、Merge 编排 | 把重复客户合了 | `data.read` / `data.write` | P2（✅ 已实现 rules/check/merge） | 单次 Merge 走 `dv_invoke` 亦可 |
 | `dv_attachment` | 备注附件（annotation）与文件/图片列的上传、下载、删除 | 把合同 PDF 挂到这个客户 | `data.read` / `data.write` / `data.delete` | P1（✅ 已实现） | 二进制不进模型：只传本地路径与字节数 |
 | `dv_audit` | audits 表 + changedata 解析：记录/表/用户/操作筛选，单记录变更时间线（改前改后） | 这单金额谁改的、改前是多少 | `data.read` | P1（✅ 已实现） | 空结果要区分"没改"与"没开审计"，否则模型会误判 |
 | `dv_view` | 系统视图的建 / 改（改名、加列、删列）/ 删，默认发布 | 给客户列表加一列电话 | `metadata.write`（发布另需 `solution.write`） | P1（✅ 已实现） | 改完不发布界面看不到；`PATCH` 后立刻读回是旧值（平台缓存） |
-| `dv_workflow` | workflows 表：工作流/业务规则/操作，show 含触发器、范围、mode 与 xaml/clientdata | 这条业务规则为什么没触发 | `data.read` | P1（✅ 已实现，只读） | 业务规则与工作流同一张表，靠 category 区分；云流定义不在这些列 |
-| `dv_pluginreg` | pluginassemblies / plugintypes / steps / images：按消息、表、阶段、类型查，step 含配置与映像 | 这个插件挂在哪个消息、为什么没进 | `data.read` | P1（✅ 已实现，只读） | 步骤的表来自 sdkmessagefilter 展开；写（plugin.write）后置 |
 | `dv_form` | 主窗体 FormXml：list / show / 加字段 / 删字段 / 改显示名，默认发布 | 把这个字段放到主窗体上 | `metadata.write`（发布另需 `solution.write`） | P1（✅ 已实现） | 平台没有"加字段到表单"的消息，只能改 formxml；显示名挂在 cell 上而不是 control；卡片/快速视图不支持；PATCH 后立刻读回可能是旧值 |
 
 **既有原语的补充项**：
@@ -325,7 +325,7 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 
 - **判定规则**：拿 20 个真实场景试，凡要 ≥2 次 `dv_invoke` 才能表达的，就是原语候选；一次 `dv_invoke` 能表达的不建原语。
 - 落地顺序按「版本」列：P0 先做，P1 随后，P2 视需求；「既有原语的补充项」随对应原语所在版本落地。
-- `dv_workflow` / `dv_pluginreg` 需在 §4.2 增加 `workflow.write`、`plugin.write` 两个操作类；其余新增原语沿用现有类。
+- `dv_workflow` / `dv_pluginreg` 的写动作已在 §4.2 登记 `workflow.write`、`plugin.write` 两个操作类（默认关）；其余新增原语沿用现有类。
 - formxml 编辑已定进 v1（P1），与 `dv_webresource` 配套——开发者九成的 JS 工作是把脚本挂到窗体事件上。
 - **明确不做**：PPAC 环境管理、备份恢复、许可证、邮箱配置、SSRS 报表、cloud flow 编辑、AI Builder。它们要么不在 Dataverse Web API 里，要么权限模型完全不同，硬塞进「唯一出口」会让不变量失真。
 
@@ -513,7 +513,8 @@ dsh-d365-agent/
 
 - `dv_job`（✅ 已实现，重启实测通过：failed 列出、get 详情、cancel 确认流）、`dv_diag`（✅ 已实现，实测：summary/trace 可用）、`dv_import`（✅ 已实现：plan-import/execute/status/export，已实测）。
 - `dv_view`（✅ 已实现：create / update（改名、加列、删列）/ delete，默认发布）。
-- 新增原语：`dv_search`（✅ 已实现 `query`）、`dv_org`（✅ 已实现 `show` 只读）、`dv_workflow`（✅ 已实现，只读）、`dv_pluginreg`（✅ 已实现，只读）、`dv_diff`（✅ 已实现：表/列/选项集/视图对照，两端只回差异）、`dv_snapshot`、`dv_assess`（见 5.5）。
+- 建表 / 建关系：`dv_metadata_write` 新增 `plan-create-entity` / `plan-create-relationship`（✅ 已实现：建表内联发布、1:N 与 N:N、删除级联清关系）。
+- 新增原语：`dv_search`（✅ 已实现 `query`）、`dv_org`（✅ 已实现 `show` 只读）、`dv_workflow`（✅ 已实现读 + 启停）、`dv_pluginreg`（✅ 已实现读 + 写动作）、`dv_diff`（✅ 已实现：表/列/选项集/视图对照，两端只回差异）、`dv_snapshot`、`dv_assess`（见 5.5）。
 - 窗体编辑：`dv_form`（✅ 已实现：list / show / 加字段 / 删字段 / 改显示名，默认发布，只支持主窗体）。
 - Skill 管理页、轨迹蒸馏创作、plan 试跑、来源展示。
 - 权限矩阵的业务语言说明与开关变更审计。

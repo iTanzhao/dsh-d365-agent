@@ -34,8 +34,8 @@ test('environment override grants one class per environment', async () => {
   assert.throws(() => assertCapability(config.policy, 'test', 'data.write'), (error) => error.code === 'permission-denied')
 })
 
-test('thirteen operation classes are defined', () => {
-  assert.equal(CAPABILITIES.length, 13)
+test('fifteen operation classes are defined', () => {
+  assert.equal(CAPABILITIES.length, 15)
 })
 
 test('unknown messages are refused, known ones are classified', () => {

@@ -106,6 +106,8 @@ window.__ModuleLoader__.load({
         'group.solution': 'Solution',
         'group.security': 'Security',
         'group.message': 'Platform messages',
+        'group.automation': 'Automation',
+        'group.ext': 'Extensions',
         'group.ops': 'Ops',
         'cap.data.read': 'Read business data',
         'cap.data.write': 'Create, update and upsert records',
@@ -117,6 +119,8 @@ window.__ModuleLoader__.load({
         'cap.solution.write': 'Solutions, components and publishing (shortest rollback)',
         'cap.security.write': 'Roles, teams and membership (changes the permission boundary)',
         'cap.message.invoke': 'Invoke write-class platform messages',
+        'cap.workflow.write': 'Activate or deactivate workflows and business rules',
+        'cap.plugin.write': 'Register or change plug-in steps and images',
         'cap.ops.read': 'Read async jobs and diagnostics',
         'cap.ops.write': 'Control jobs (cancel, delete)',
         'cap.data.migrate': 'Write records across environments',
@@ -199,6 +203,8 @@ window.__ModuleLoader__.load({
         'group.solution': '解决方案',
         'group.security': '安全',
         'group.message': '平台消息',
+        'group.automation': '自动化',
+        'group.ext': '扩展',
         'group.ops': '运维',
         'cap.data.read': '读取业务数据',
         'cap.data.write': '新增、修改、Upsert 记录',
@@ -210,6 +216,8 @@ window.__ModuleLoader__.load({
         'cap.solution.write': '解决方案、组件与发布（回退路径最短）',
         'cap.security.write': '角色、团队与成员（影响权限边界）',
         'cap.message.invoke': '调用写类平台消息',
+        'cap.workflow.write': '激活、停用工作流与业务规则',
+        'cap.plugin.write': '注册、修改插件步骤与映像',
         'cap.ops.read': '查看异步作业与诊断',
         'cap.ops.write': '作业控制（取消、删除）',
         'cap.data.migrate': '跨环境写入记录',
@@ -236,7 +244,7 @@ window.__ModuleLoader__.load({
       'solution.write', 'security.write', 'message.invoke',
       'ops.read', 'ops.write', 'data.migrate',
     ]
-    const GROUP_IDS = ['data', 'metadata', 'solution', 'security', 'message', 'ops']
+    const GROUP_IDS = ['data', 'metadata', 'solution', 'security', 'message', 'automation', 'ext', 'ops']
 
     let activeLocale = 'en'
     let localeService = null

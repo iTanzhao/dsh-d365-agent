@@ -48,9 +48,9 @@ plugin_manager install_bundle target=<repo-root>
 | `dv_diag` | ops.read | 插件跟踪日志、失败作业摘要 |
 | `dv_audit` | data.read | 审计历史：谁改的、改前改后（需表/列开启审计） |
 | `dv_view` | metadata.write（发布另需 solution.write） | 系统视图：建 / 改（改名、加列、删列）/ 删，默认发布 |
-| `dv_workflow` | data.read | 经典工作流 / 业务规则 / 操作：列表、触发器、范围与定义（只读） |
+| `dv_workflow` | data.read / workflow.write | 经典工作流 / 业务规则 / 操作：列表、触发器、范围与定义；activate/deactivate 启停 |
 | `dv_form` | metadata.write（发布另需 solution.write） | 主窗体 FormXml：list / show / 加字段 / 删字段 / 改显示名，默认发布（只支持主窗体） |
-| `dv_pluginreg` | data.read | 插件程序集 / 类型 / 步骤 / 映像：按消息、表、阶段查注册（只读） |
+| `dv_pluginreg` | data.read / plugin.write | 插件程序集 / 类型 / 步骤 / 映像：查询 + 建步骤、启停、改过滤列、加/删映像 |
 | `dv_import` | data.write / data.read | CSV 导入（平台引擎：解析→转换→导入）与导出 |
 | `dv_diff` | metadata.read（两端） | 两环境元数据对照：表 / 列（类型、必填、长度）/ 选项集值 / 视图列，只回差异 |
 | `dv_assess` | metadata.read（导出另需 solution.write） | 解决方案导入预演：读包 → 目标元数据对照 → 会建/会覆盖/会缺依赖，不导入任何东西 |

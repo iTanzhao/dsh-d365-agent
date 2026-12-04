@@ -12,7 +12,7 @@ import { assertCapability } from '../lib/policy.js'
 import { assertPlanUsable, createPlan, finishPlan, listPlans, loadPlan } from '../lib/plans.js'
 import { textOut } from '../lib/tool-runtime.js'
 
-const ACTIONS = ['plan-add-attribute', 'plan-update-attribute', 'plan-add-options', 'plan-update-entity', 'plan-view-columns', 'list', 'show', 'execute', 'cancel']
+const ACTIONS = ['plan-add-attribute', 'plan-update-attribute', 'plan-add-options', 'plan-update-entity', 'plan-view-columns', 'plan-create-entity', 'plan-create-relationship', 'list', 'show', 'execute', 'cancel']
 const TYPE_MAP = {
   string: { odata: 'StringAttributeMetadata', extra: (args) => ({ MaxLength: clamp(args.maxLength ?? 100, 1, 4000) }) },
   memo: { odata: 'MemoAttributeMetadata', extra: (args) => ({ MaxLength: clamp(args.maxLength ?? 2000, 1, 1048576) }) },
@@ -90,6 +90,29 @@ function editViewColumns(layoutXml, entity, add, remove) {
 
 const isGuid = (value) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value))
 
+// Publisher-prefixed schema name: prefix_name, both segments letters/digits only
+// (underscores inside a segment are rejected by the platform).
+const SCHEMA_RE = /^[A-Za-z][A-Za-z0-9]*_[A-Za-z][A-Za-z0-9]*$/
+const ENTITY_SET_RE = /^[A-Za-z][A-Za-z0-9_]*$/
+
+function assertSchemaName(value, what) {
+  const name = String(value ?? '').trim()
+  if (!SCHEMA_RE.test(name)) {
+    throw new DvError(`${what}不合法：${name || '（空）'}`, { code: 'bad-args', hint: '形如 contoso_Region（带发布者前缀，仅字母数字）。' })
+  }
+  return name
+}
+
+// Relationship schema names in the wild carry several segments
+// (new_Risk_Account); the platform accepts those, so the rule is looser.
+function assertRelationshipSchemaName(value) {
+  const name = String(value ?? '').trim()
+  if (!/^[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)+$/.test(name)) {
+    throw new DvError(`关系 SchemaName 不合法：${name || '（空）'}`, { code: 'bad-args', hint: '形如 contoso_Risk_Account。' })
+  }
+  return name
+}
+
 function describeOps(plan) {
   const lines = plan.payload.ops.map((op, index) => {
     switch (op.op) {
@@ -103,6 +126,12 @@ function describeOps(plan) {
         return `${index + 1}. 修改表 ${op.entity}（${Object.keys(op.values).join(', ')}）`
       case 'view-columns':
         return `${index + 1}. 视图「${op.view}」+${(op.add ?? []).join(', ') || '无'} -${(op.remove ?? []).join(', ') || '无'}`
+      case 'create-entity':
+        return `${index + 1}. 新建表 ${op.entity}（SchemaName ${op.schemaName}，主名 ${op.primaryNameAttribute}，${op.ownershipType}）`
+      case 'create-relationship':
+        return op.relationshipType === 'n:n'
+          ? `${index + 1}. 新建 N:N 关系 ${op.schemaName}（${op.entity} ↔ ${op.relatedEntity}，交集表 ${op.intersectEntityName}）`
+          : `${index + 1}. 新建 1:N 关系 ${op.schemaName}（${op.entity}.${op.lookupSchemaName} → ${op.relatedEntity}）`
       default:
         return `${index + 1}. ${op.op}`
     }
@@ -114,9 +143,10 @@ export function register(ctx, runtime) {
   return ctx.tools.register({
     name: 'dv_metadata_write',
     description:
-      'Change table structure: add/update columns, add option values, rename tables, add/remove view columns. '
+      'Change Dataverse structure: create tables and relationships, add/update columns, add option values, rename tables, edit view columns. '
       + 'Every change is prepared as a plan and applied only after confirmation in execute (plans expire in 10 minutes). '
-      + 'Needs `metadata.write` (and `solution.write` when you pass publish). Read the structure with dv_metadata_read first.',
+      + 'Needs `metadata.write` (and `solution.write` when you pass publish; table and relationship creation always publish). '
+      + 'Read the structure with dv_metadata_read first.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -125,7 +155,16 @@ export function register(ctx, runtime) {
         action: { type: 'string', enum: ACTIONS, description: 'Prepare, inspect or execute a change plan.' },
         entity: { type: 'string', description: 'Table logical name.' },
         attribute: { type: 'string', description: 'Column logical name (for update/add-options).' },
-        schemaName: { type: 'string', description: 'New column SchemaName with the maker prefix, e.g. contoso_Region.' },
+        schemaName: { type: 'string', description: 'New column / table / relationship SchemaName with the maker prefix, e.g. contoso_Region.' },
+        displayCollectionName: { type: 'string', description: 'Plural display name for a new table.' },
+        entitySetName: { type: 'string', description: 'Entity set (plural API name) for a new table; defaults to schemaName lowercased + s.' },
+        primaryNameAttribute: { type: 'string', description: 'Primary name column logical name for a new table; defaults to <prefix>_name.' },
+        ownershipType: { type: 'string', description: 'UserOwned (default) or OrganizationOwned.' },
+        relationshipType: { type: 'string', description: 'For plan-create-relationship: 1:n (default) or n:n.' },
+        relatedEntity: { type: 'string', description: 'For plan-create-relationship: the other table logical name.' },
+        lookupSchemaName: { type: 'string', description: 'For 1:n: lookup column SchemaName on the referencing table.' },
+        lookupDisplayName: { type: 'string', description: 'For 1:n: lookup display name (defaults to relatedEntity).' },
+        intersectEntityName: { type: 'string', description: 'For n:n: intersect table name (defaults to schemaName lowercased).' },
         attributeType: { type: 'string', description: 'string (default), memo, integer, decimal, money, boolean, datetime.' },
         displayName: { type: 'string', description: 'Display name.' },
         description: { type: 'string', description: 'Description text.' },
@@ -236,6 +275,69 @@ export function register(ctx, runtime) {
         return makePlan([{ op: 'view-columns', entity, view, add, remove }], `将编辑视图「${view}」（${entity}）\n新增：${add.join(', ') || '无'}\n移除：${remove.join(', ') || '无'}`)
       }
 
+      if (args.action === 'plan-create-entity') {
+        assertCapability(config.policy, key, 'metadata.write')
+        const schemaName = assertSchemaName(args.schemaName, '新表 SchemaName ')
+        const displayName = String(args.displayName ?? '').trim()
+        if (!displayName) throw new DvError('需要 displayName（表的显示名）。', { code: 'bad-args' })
+        const prefix = schemaName.split('_')[0]
+        const primaryNameAttribute = String(args.primaryNameAttribute ?? `${prefix}_name`).trim().toLowerCase()
+        if (!/^[a-z][a-z0-9_]*$/.test(primaryNameAttribute)) {
+          throw new DvError(`主名列不合法：${primaryNameAttribute}`, { code: 'bad-args', hint: '逻辑名全小写，如 contoso_name。' })
+        }
+        const entitySetName = String(args.entitySetName ?? `${schemaName.toLowerCase()}s`).trim()
+        if (!ENTITY_SET_RE.test(entitySetName)) throw new DvError(`实体集名不合法：${entitySetName}`, { code: 'bad-args' })
+        const ownershipType = String(args.ownershipType ?? 'UserOwned')
+        if (!['UserOwned', 'OrganizationOwned'].includes(ownershipType)) {
+          throw new DvError(`ownershipType 只能是 UserOwned 或 OrganizationOwned：${ownershipType}`, { code: 'bad-args' })
+        }
+        const op = {
+          op: 'create-entity',
+          entity: schemaName.toLowerCase(),
+          schemaName,
+          displayName,
+          displayCollectionName: String(args.displayCollectionName ?? displayName),
+          description: String(args.description ?? ''),
+          primaryNameAttribute,
+          entitySetName,
+          ownershipType,
+        }
+        return makePlan([op], `将新建表：${op.entity}（「${displayName}」）\n主名列：${primaryNameAttribute}\n实体集：${entitySetName}\n归属：${ownershipType}\n提示：新表没有任何列（除主名）与表单；加列用 plan-add-attribute，加关系用 plan-create-relationship。`)
+      }
+
+      if (args.action === 'plan-create-relationship') {
+        assertCapability(config.policy, key, 'metadata.write')
+        const entity = assertEntityName(args.entity)
+        const relatedEntity = assertEntityName(args.relatedEntity ?? '')
+        const relationshipType = String(args.relationshipType ?? '1:n').toLowerCase().replace(/_/g, '-')
+        const schemaName = assertRelationshipSchemaName(args.schemaName)
+        if (relationshipType === 'n:n' || relationshipType === 'many-to-many') {
+          const op = {
+            op: 'create-relationship',
+            relationshipType: 'n:n',
+            entity,
+            relatedEntity,
+            schemaName,
+            intersectEntityName: String(args.intersectEntityName ?? schemaName.toLowerCase()),
+          }
+          return makePlan([op], `将新建 N:N 关系：${schemaName}\n${entity} ↔ ${relatedEntity}\n交集表：${op.intersectEntityName}\n提示：N:N 会在两个表上都生成导航列，界面需手动加入子网格。`)
+        }
+        if (relationshipType !== '1:n' && relationshipType !== 'one-to-many') {
+          throw new DvError(`不支持的 relationshipType：${args.relationshipType}`, { code: 'bad-args', hint: '1:n 或 n:n。' })
+        }
+        const lookupSchemaName = assertSchemaName(args.lookupSchemaName ?? `${entity.split('_')[0]}_${relatedEntity.replace(/_/g, '')}id`, '查找列 SchemaName ')
+        const op = {
+          op: 'create-relationship',
+          relationshipType: '1:n',
+          entity,
+          relatedEntity,
+          schemaName,
+          lookupSchemaName,
+          lookupDisplayName: String(args.lookupDisplayName ?? relatedEntity),
+        }
+        return makePlan([op], `将新建 1:N 关系：${schemaName}\n${entity}.${lookupSchemaName} → ${relatedEntity}\n提示：关系创建会自动发布两侧实体；发布后查找列才能出现在表单/视图里。`)
+      }
+
       if (args.action === 'list') {
         const top = Math.min(Number(args.top ?? 10) || 10, 100)
         const plans = await listPlans(runtime, { kind: 'metadata' })
@@ -281,7 +383,11 @@ export function register(ctx, runtime) {
           exec,
         })
         if (!confirmed) return textOut('已取消，未修改任何元数据。')
-        if (args.publish !== false) assertCapability(config.policy, key, 'solution.write')
+        // Creating a table or a relationship also publishes: the platform only
+        // sees the new entity in its metadata cache after a publish, which the
+        // relationship POST needs. Treat that publish as part of the operation.
+        const createsStructure = plan.payload.ops.some((op) => op.op === 'create-entity' || op.op === 'create-relationship')
+        if (args.publish !== false || createsStructure) assertCapability(config.policy, key, 'solution.write')
         try {
           const applied = []
           for (const op of plan.payload.ops) {
@@ -439,6 +545,91 @@ async function applyOp(runtime, ctx, key, env, op, signal, planId) {
     if (added.length || removed.length) {
       ctx.log?.info?.(`[d365-agent] view ${op.view}: +${added.join(',')} -${removed.join(',')}`)
     }
+    return
+  }
+  if (op.op === 'create-entity') {
+    await gateway.request(key, env, {
+      method: 'POST',
+      path: 'EntityDefinitions',
+      body: {
+        '@odata.type': '#Microsoft.Dynamics.CRM.EntityMetadata',
+        SchemaName: op.schemaName,
+        DisplayName: label(op.displayName),
+        DisplayCollectionName: label(op.displayCollectionName ?? op.displayName),
+        Description: label(op.description || op.displayName),
+        OwnershipType: op.ownershipType,
+        IsActivity: false,
+        HasActivities: false,
+        HasNotes: false,
+        PrimaryNameAttribute: op.primaryNameAttribute,
+        EntitySetName: op.entitySetName,
+        Attributes: [{
+          '@odata.type': '#Microsoft.Dynamics.CRM.StringAttributeMetadata',
+          SchemaName: `${op.primaryNameAttribute.split('_')[0]}_Name`,
+          DisplayName: label('名称'),
+          RequiredLevel: { Value: 'None' },
+          MaxLength: 200,
+          IsPrimaryName: true,
+        }],
+      },
+      capability: 'metadata.write',
+      signal,
+      tool: 'dv_metadata_write',
+      planId,
+    })
+    // Publish immediately: POST RelationshipDefinitions against a table that is
+    // not yet in the metadata cache fails with 0x80041102 (EntityId not found).
+    await gateway.request(key, env, {
+      method: 'POST',
+      path: 'PublishXml',
+      body: { ParameterXml: `<importexportxml><entities><entity>${op.entity}</entity></entities></importexportxml>` },
+      capability: 'solution.write',
+      signal,
+      tool: 'dv_metadata_write',
+      planId,
+    })
+    return
+  }
+  if (op.op === 'create-relationship') {
+    const body = op.relationshipType === 'n:n'
+      ? {
+        '@odata.type': '#Microsoft.Dynamics.CRM.ManyToManyRelationshipMetadata',
+        SchemaName: op.schemaName,
+        Entity1LogicalName: op.entity,
+        Entity2LogicalName: op.relatedEntity,
+        IntersectEntityName: op.intersectEntityName,
+      }
+      : {
+        '@odata.type': '#Microsoft.Dynamics.CRM.OneToManyRelationshipMetadata',
+        SchemaName: op.schemaName,
+        ReferencedEntity: op.relatedEntity,
+        ReferencingEntity: op.entity,
+        Lookup: {
+          '@odata.type': '#Microsoft.Dynamics.CRM.LookupAttributeMetadata',
+          SchemaName: op.lookupSchemaName,
+          DisplayName: label(op.lookupDisplayName ?? op.relatedEntity),
+          RequiredLevel: { Value: 'None' },
+        },
+      }
+    await gateway.request(key, env, {
+      method: 'POST',
+      path: 'RelationshipDefinitions',
+      body,
+      capability: 'metadata.write',
+      signal,
+      tool: 'dv_metadata_write',
+      planId,
+    })
+    const xml = `<importexportxml><entities><entity>${op.entity}</entity><entity>${op.relatedEntity}</entity></entities></importexportxml>`
+    await gateway.request(key, env, {
+      method: 'POST',
+      path: 'PublishXml',
+      body: { ParameterXml: xml },
+      capability: 'solution.write',
+      signal,
+      tool: 'dv_metadata_write',
+      planId,
+    })
     return
   }
   throw new DvError(`未知操作：${op.op}`, { code: 'bad-plan' })
