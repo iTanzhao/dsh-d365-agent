@@ -39,6 +39,7 @@ export function register(ctx, runtime) {
         id: { type: 'string', description: 'For query: GUID or alternate-key literal such as contoso_code=\'001\'.' },
         fetchxml: { type: 'string', description: 'For action=fetchxml: the FilterXML document.' },
         view: { type: 'string', description: 'Saved view name or GUID; runs the view\'s FetchXML (overrides other filters).' },
+        page: { type: 'string', description: 'For query: the「下一页」link returned by a previous call. Fetch it as-is; it already carries filter/select/orderby.' },
         top: { type: 'integer', description: 'Rows to return (default 25, max 500).' },
         environment: { type: 'string', description: 'Environment key; the default is used when omitted.' },
       },
@@ -90,7 +91,6 @@ export function register(ctx, runtime) {
       if (args.action === 'sample') {
         const { value, truncated } = await runtime.gateway.getAll(key, env, set, {
           query: {
-            $top: String(Math.min(top, 100)),
             ...(args.filter ? { $filter: args.filter } : {}),
             ...(args.select ? { $select: args.select } : {}),
           },
@@ -157,6 +157,19 @@ export function register(ctx, runtime) {
         return textOut(`视图「${row.name}」：${value.length} 条${truncated ? '（已截断）' : ''}\n${json(value)}`)
       }
 
+      // Continuation: fetch the page behind a link returned earlier.
+      if (args.action === 'query' && args.page) {
+        const page = await runtime.gateway.getPage(key, env, args.page, {
+          maxRecords: top,
+          signal,
+          tool: 'dv_query',
+        })
+        return textOut(
+          `${page.value.length} 条${page.nextLink ? '' : '（最后一页）'}\n${json(page.value)}`
+          + `${page.nextLink ? `\n下一页：${page.nextLink}` : ''}`,
+        )
+      }
+
       // query: one record by key, or a filtered/ordered page.
       if (args.id) {
         const recordKey = assertRecordKey(args.id)
@@ -173,19 +186,21 @@ export function register(ctx, runtime) {
         return textOut(json(response.data))
       }
 
-      const { value, truncated } = await runtime.gateway.getAll(key, env, set, {
+      const { value, truncated, nextLink } = await runtime.gateway.getAll(key, env, set, {
         query: {
           ...(args.select ? { $select: args.select } : {}),
           ...(args.filter ? { $filter: args.filter } : {}),
           ...(args.orderby ? { $orderby: args.orderby } : {}),
           ...(args.expand ? { $expand: args.expand } : {}),
-          $top: String(top),
         },
         maxRecords: top,
         signal,
         tool: 'dv_query',
       })
-      return textOut(`${value.length} 条${truncated ? '（已截断）' : ''}\n${json(value)}`)
+      return textOut(
+        `${value.length} 条${truncated ? '（已截断）' : ''}\n${json(value)}`
+        + `${nextLink ? `\n下一页：${nextLink}` : ''}`,
+      )
     },
   })
 }

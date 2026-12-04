@@ -311,15 +311,18 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_audit` | audits 表 + changedata 解析：记录/表/用户/操作筛选，单记录变更时间线（改前改后） | 这单金额谁改的、改前是多少 | `data.read` | P1（✅ 已实现） | 空结果要区分"没改"与"没开审计"，否则模型会误判 |
 | `dv_view` | 系统视图的建 / 改（改名、加列、删列）/ 删，默认发布 | 给客户列表加一列电话 | `metadata.write`（发布另需 `solution.write`） | P1（✅ 已实现） | 改完不发布界面看不到；`PATCH` 后立刻读回是旧值（平台缓存） |
 | `dv_form` | 主窗体 FormXml：list / show / 加字段 / 删字段 / 改显示名，默认发布 | 把这个字段放到主窗体上 | `metadata.write`（发布另需 `solution.write`） | P1（✅ 已实现） | 平台没有"加字段到表单"的消息，只能改 formxml；显示名挂在 cell 上而不是 control；卡片/快速视图不支持；PATCH 后立刻读回可能是旧值 |
+| `dv_activity` | 任务/电话/预约/邮件：列表、新建、完成 | 给这个客户建个跟进任务并关掉 | `data.read` / `data.write` | P1（✅ 已实现） | 活动是 record，关联用 typed bind；完成是 state/status 更新，无消息 |
+| `dv_queue` | 队列与队列项：列表、某队列里等待的工作 | 这个队列怎么卡了这么多 | `data.read` | P1（✅ 已实现，只读） | 入队/路由不实现：没有团队的分派约定时，建了也是孤儿 |
+| `dv_translate` | 本地化显示名：按语言读取、写入、发布 | 客户要求中文界面，先看现有标签 | `metadata.read` / `metadata.write` | P1（✅ 已实现） | Web API 不暴露 ExportTranslation/ImportTranslation/localizedlabels，只能改元数据标签；组织未启用的语言写不进去 |
 
 **既有原语的补充项**：
 
 | 原语 | 补充 |
 |---|---|
-| `dv_query` | 按保存视图（savedquery）执行；多级 `$expand`；暴露分页 continuation |
+| `dv_query` | 按保存视图（savedquery）执行；多级 `$expand`；分页续取（返回「下一页」链接，`dv_query` 传回 `page`） |
 | `dv_write` | 事务性 changeset（全成全败）；N:N disassociate；附件/注释走本地文件路径 |
 | `dv_metadata_write` | organization 设置；图表、仪表板；RibbonDiffXml；sitemap / appmodule |
-| `dv_solution` | 移除组件、克隆、单实体发布、导出 managed |
+| `dv_solution` | 移除组件、克隆、单实体发布、导出 managed（移除组件经实探不可靠：`RemoveSolutionComponent` 拒绝合法 payload，`AddSolutionComponent` 报 does not exist；`components` 只读动作可列出组件） |
 | `dv_invoke` | 映射补 Merge、CloseIncident、WinOpportunity、LoseOpportunity、ReopenIncident、SendEmail、ExecuteWorkflow |
 | `dv_import` | 导出视图到 Excel（可选） |
 

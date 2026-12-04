@@ -79,6 +79,9 @@ import { register as registerFieldsecurity } from './tools/fieldsecurity.js'
 import { register as registerChart } from './tools/chart.js'
 import { register as registerDashboard } from './tools/dashboard.js'
 import { register as registerSitemap } from './tools/sitemap.js'
+import { register as registerActivity } from './tools/activity.js'
+import { register as registerQueue } from './tools/queue.js'
+import { register as registerTranslate } from './tools/translate.js'
 
 export const name = 'dsh-d365-agent'
 
@@ -155,7 +158,10 @@ export function apply(ctx, config = {}) {
 registerFieldsecurity(ctx, runtime),
 registerChart(ctx, runtime),
 registerDashboard(ctx, runtime),
-registerSitemap(ctx, runtime),
+    registerSitemap(ctx, runtime),
+    registerActivity(ctx, runtime),
+    registerQueue(ctx, runtime),
+    registerTranslate(ctx, runtime),
   ]
 
   if (typeof ctx.effect === 'function') {

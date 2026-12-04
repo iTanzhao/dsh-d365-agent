@@ -58,6 +58,9 @@ plugin_manager install_bundle target=<repo-root>
 | `dv_chart` | data.read | 系统/个人图表：列表，查看数据与呈现 XML（只读） |
 | `dv_dashboard` | data.read | 仪表板（systemform type 0）：列表、布局 XML 与引用的列表/图表（只读） |
 | `dv_sitemap` | data.read | 站点地图（区域/分组/子区域）与模型驱动应用：列表/查看/应用清单（只读） |
+| `dv_activity` | data.read / data.write | 任务/电话/预约/邮件：列表、新建（带关联对象）、完成（状态更新） |
+| `dv_queue` | data.read | 队列与队列项：列表、某队列里等待的工作（只读，入队/路由不实现） |
+| `dv_translate` | metadata.read / metadata.write | 本地化显示名：按语言读取、写入标签并发布（Web API 无翻译 zip 导入导出） |
 
 写操作统一「计划 → 确认 → 执行」；元数据与批次计划 10 分钟过期、与环境和内容 hash 绑定。
 

@@ -13,7 +13,7 @@ import { assertCapability } from '../lib/policy.js'
 import { assertPlanUsable, createPlan, finishPlan, listPlans, loadPlan } from '../lib/plans.js'
 import { textOut } from '../lib/tool-runtime.js'
 
-const ACTIONS = ['list', 'show', 'create', 'update', 'plan-add-components', 'publish', 'export', 'import', 'execute', 'cancel']
+const ACTIONS = ['list', 'show', 'components', 'create', 'update', 'plan-add-components', 'publish', 'export', 'import', 'execute', 'cancel']
 
 const escape = (value) => String(value).replace(/'/g, "''")
 
@@ -108,6 +108,42 @@ export function register(ctx, runtime) {
           tool: 'dv_solution',
         })
         return textOut(json(response.data))
+      }
+
+      if (args.action === 'components') {
+        // Removal via the Web API is not reliable (RemoveSolutionComponent rejects
+        // valid payloads and AddSolutionComponent reports "does not exist"), so
+        // this action is deliberately read-only: list what the solution carries.
+        const solution = String(args.solution ?? '').trim()
+        if (!solution) throw new DvError('需要 solution（唯一名）。', { code: 'bad-args' })
+        const found = await runtime.gateway.request(key, env, {
+          path: 'solutions',
+          query: { $filter: `uniquename eq '${escape(solution)}'`, $select: 'solutionid,uniquename,version', $top: '2' },
+          capability: 'metadata.read',
+          signal,
+          tool: 'dv_solution',
+        })
+        const row = found.data?.value?.[0]
+        if (!row) throw new DvError(`没找到解决方案：${solution}`, { code: 'not-found', hint: '先用 dv_solution list 看唯一名。' })
+        const { value } = await runtime.gateway.getAll(key, env, 'solutioncomponents', {
+          query: {
+            $filter: `_solutionid_value eq ${row.solutionid}`,
+            $select: 'solutioncomponentid,componenttype,objectid',
+            $top: '500',
+          },
+          maxRecords: 500,
+          capability: 'metadata.read',
+          signal,
+          tool: 'dv_solution',
+        })
+        const types = {
+          1: '表', 2: '列', 3: '关系', 4: '选项值', 10: '选项集', 20: '安全角色', 26: '视图', 29: '工作流',
+          60: '窗体', 61: 'Web 资源', 62: '站点地图', 63: '图表', 70: '字段安全配置', 80: '应用', 300: '其他',
+        }
+        return textOut(`${solution}（${row.version ?? ''}）：${value.length} 个组件\n${table(
+          value.map((c) => ({ type: types[c.componenttype] ?? c.componenttype, id: c.objectid })),
+          [{ key: 'type', label: '类型' }, { key: 'id', label: '组件' }],
+        )}`)
       }
 
       if (args.action === 'create' || args.action === 'update') {
