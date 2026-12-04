@@ -1,7 +1,7 @@
 /**
  * `dsh-d365-agent` — Dataverse tooling for DSH.
  *
- * Twenty-four tools, one gated data path:
+ * Twenty-eight tools, one gated data path:
  *   dv_env              register environments, test them, read the permission matrix (edits are page-only)
  *   dv_query            count / group / sample / query / fetchxml over business records
  *   dv_write            create / update / upsert / associate, plus plan-batch + execute
@@ -27,6 +27,9 @@
  *   dv_pluginreg        plug-in assemblies, types, steps, images (read only)
  *   dv_import           CSV import via the platform engine (plan → parse → transform → import), CSV export
  *   dv_form             main form FormXml: list / show / add field / remove field / relabel, publish
+ *   dv_diff             compare metadata between two environments (tables, columns, option sets, views)
+ *   dv_assess           dry-run a solution import against a target environment
+ *   dv_fieldsecurity    field security profiles and column-level read/create/update permissions
  *
  * Every Dataverse request goes through `lib/gateway.js`, which checks the
  * environment's operation-class matrix before it acquires a token. Writes run
@@ -68,6 +71,8 @@ import { register as registerPluginreg } from './tools/pluginreg.js'
 import { register as registerImport } from './tools/import.js'
 import { register as registerForm } from './tools/form.js'
 import { register as registerDiff } from './tools/diff.js'
+import { register as registerAssess } from './tools/assess.js'
+import { register as registerFieldsecurity } from './tools/fieldsecurity.js'
 
 export const name = 'dsh-d365-agent'
 
@@ -140,6 +145,8 @@ export function apply(ctx, config = {}) {
     registerImport(ctx, runtime),
     registerForm(ctx, runtime),
     registerDiff(ctx, runtime),
+    registerAssess(ctx, runtime),
+registerFieldsecurity(ctx, runtime),
   ]
 
   if (typeof ctx.effect === 'function') {

@@ -53,6 +53,8 @@ plugin_manager install_bundle target=<repo-root>
 | `dv_pluginreg` | data.read | 插件程序集 / 类型 / 步骤 / 映像：按消息、表、阶段查注册（只读） |
 | `dv_import` | data.write / data.read | CSV 导入（平台引擎：解析→转换→导入）与导出 |
 | `dv_diff` | metadata.read（两端） | 两环境元数据对照：表 / 列（类型、必填、长度）/ 选项集值 / 视图列，只回差异 |
+| `dv_assess` | metadata.read（导出另需 solution.write） | 解决方案导入预演：读包 → 目标元数据对照 → 会建/会覆盖/会缺依赖，不导入任何东西 |
+| `dv_fieldsecurity` | data.read / data.write / data.delete | 字段安全配置文件与列级权限：list / check / grant / revoke / assign（列须先启用字段安全） |
 
 写操作统一「计划 → 确认 → 执行」；元数据与批次计划 10 分钟过期、与环境和内容 hash 绑定。
 
@@ -64,7 +66,7 @@ plugin_manager install_bundle target=<repo-root>
 
 ## 边界（诚实说明）
 
-- 表单 XML（formxml）v1 未开放写入，请在 UI 里改。
+- 表单 XML：`dv_form` 只改主窗体的字段（加/删/改标签）；自定义子窗体、多列布局与设计器级调整仍在 UI 里改。
 - N:N 关联不迁移；cloud flow 编辑、SSRS 报表、备份恢复不在范围内。
 - 直连 Dataverse 的拦截（`guard`）只能识别常见工具参数里的组织 URL；用 curl 拼原始请求仍可绕过，网关不是网络层，这是已知限制。
 - 身份只支持应用用户 + 客户端密钥；「以我之名执行」需要委托登录，v1 不做。
