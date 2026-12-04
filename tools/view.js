@@ -256,13 +256,34 @@ export function register(ctx, runtime) {
             isquickfindquery: false,
             isuserdefined: true,
           },
+          // Without this the platform answers 204 and the new id never reaches
+          // the caller; the gateway does not add it globally because most writes
+          // only need the status.
+          headers: { Prefer: 'return=representation' },
           capability: 'metadata.write',
           signal,
           tool,
         })
-        const id = created?.data?.savedqueryid
+        let id = created?.data?.savedqueryid
+        if (!id) {
+          // 204 body-less create: ask for the row we just made rather than
+          // reporting "id undefined" to the person.
+          const found = await runtime.gateway.request(key, env, {
+            method: 'GET',
+            path: 'savedqueries',
+            query: {
+              $filter: `name eq '${esc(args.name)}' and returnedtypecode eq '${esc(row.LogicalName)}'`,
+              $select: 'savedqueryid',
+              $top: 1,
+            },
+            capability: 'metadata.read',
+            signal,
+            tool,
+          })
+          id = found?.data?.value?.[0]?.savedqueryid
+        }
         if (publish) await publishEntity(row.LogicalName)
-        return textOut(`已创建视图「${args.name}」（${row.LogicalName}，id ${id}）${publish ? '并已发布' : '（未发布）'}。\n列：${[row.PrimaryNameAttribute, ...clean.filter((c) => c !== row.PrimaryNameAttribute)].join(', ')}`)
+        return textOut(`已创建视图「${args.name}」（${row.LogicalName}，id ${id ?? '未读到'}）${publish ? '并已发布' : '（未发布）'}。\n列：${[row.PrimaryNameAttribute, ...clean.filter((c) => c !== row.PrimaryNameAttribute)].join(', ')}`)
       }
 
       if (args.action === 'update') {
