@@ -47,6 +47,7 @@ plugin_manager install_bundle target=<repo-root>
 | `dv_job` | ops.read / ops.write | 系统作业：列表 / 详情 / 取消 |
 | `dv_diag` | ops.read | 插件跟踪日志、失败作业摘要 |
 | `dv_audit` | data.read | 审计历史：谁改的、改前改后（需表/列开启审计） |
+| `dv_view` | metadata.write（发布另需 solution.write） | 系统视图：建 / 改（改名、加列、删列）/ 删，默认发布 |
 | `dv_import` | data.write / data.read | CSV 导入（平台引擎：解析→转换→导入）与导出 |
 
 写操作统一「计划 → 确认 → 执行」；元数据与批次计划 10 分钟过期、与环境和内容 hash 绑定。

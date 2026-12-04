@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 
 import { Runtime } from '../lib/tool-runtime.js'
 
-const MODULES = ['env', 'query', 'write', 'delete', 'access', 'state', 'whoami', 'search', 'org', 'webresource', 'attachment', 'metadata-read', 'metadata-write', 'solution', 'security', 'invoke', 'duplicate', 'job', 'diag', 'audit', 'import']
+const MODULES = ['env', 'query', 'write', 'delete', 'access', 'state', 'whoami', 'search', 'org', 'webresource', 'attachment', 'metadata-read', 'metadata-write', 'solution', 'security', 'invoke', 'duplicate', 'job', 'diag', 'audit', 'view', 'import']
 
-test('all 21 tools register unique, well-formed definitions', async () => {
+test('all 22 tools register unique, well-formed definitions', async () => {
   const definitions = []
   const ctx = { tools: { register(definition) { definitions.push(definition) } } }
   const runtime = new Runtime({})
@@ -13,7 +13,7 @@ test('all 21 tools register unique, well-formed definitions', async () => {
     const module = await import(`../tools/${name}.js`)
     await module.register(ctx, runtime)
   }
-  assert.equal(definitions.length, 21)
+  assert.equal(definitions.length, 22)
   const names = definitions.map((definition) => definition.name)
   assert.equal(new Set(names).size, names.length)
   for (const definition of definitions) {

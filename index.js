@@ -1,7 +1,7 @@
 /**
  * `dsh-d365-agent` — Dataverse tooling for DSH.
  *
- * Twenty-one tools, one gated data path:
+ * Twenty-two tools, one gated data path:
  *   dv_env              register environments, test them, read the permission matrix (edits are page-only)
  *   dv_query            count / group / sample / query / fetchxml over business records
  *   dv_write            create / update / upsert / associate, plus plan-batch + execute
@@ -22,6 +22,7 @@
  *   dv_job              system jobs (asyncoperations): list, inspect, cancel
  *   dv_diag             plug-in trace logs and failed-job summary
  *   dv_audit            audit trail: who changed what, old → new per column
+ *   dv_view             create / edit (rename, add/remove columns) / delete system views
  *   dv_import           CSV import via the platform engine (plan → parse → transform → import), CSV export
  *
  * Every Dataverse request goes through `lib/gateway.js`, which checks the
@@ -58,6 +59,7 @@ import { register as registerAttachment } from './tools/attachment.js'
 import { register as registerJob } from './tools/job.js'
 import { register as registerDiag } from './tools/diag.js'
 import { register as registerAudit } from './tools/audit.js'
+import { register as registerView } from './tools/view.js'
 import { register as registerImport } from './tools/import.js'
 
 export const name = 'dsh-d365-agent'
@@ -125,6 +127,7 @@ export function apply(ctx, config = {}) {
     registerJob(ctx, runtime),
     registerDiag(ctx, runtime),
     registerAudit(ctx, runtime),
+    registerView(ctx, runtime),
     registerImport(ctx, runtime),
   ]
 
