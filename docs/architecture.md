@@ -257,6 +257,8 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_diag` | 跟踪日志、失败作业摘要、跟踪开关提示（已实现） | `ops.read` | 是 | 否 |
 | `dv_audit` | 审计记录列表、单记录变更时间线（改前改后）；空结果提示"审计未开启"（已实现） | `data.read` | 是 | 否 |
 | `dv_view` | 系统视图：建 / 改（改名、加列、删列）/ 删；默认发布（已实现） | `metadata.write`（发布另需 `solution.write`） | 否 | 是 |
+| `dv_workflow` | 经典工作流 / 业务规则 / 操作 / 业务过程流：列表、show 含触发器/范围/定义（已实现，只读） | `data.read` | 是 | 否 |
+| `dv_pluginreg` | 插件程序集 / 类型 / 步骤 / 映像：列表与步骤详情（已实现，只读） | `data.read` | 是 | 否 |
 | `dv_import` | CSV 导入（平台引擎：Parse→Transform→ImportRecords）与导出、状态（已实现） | `data.write` / `data.read` | 是 | 是 |
 
 ### 5.2 批量语义
@@ -299,6 +301,8 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_attachment` | 备注附件（annotation）与文件/图片列的上传、下载、删除 | 把合同 PDF 挂到这个客户 | `data.read` / `data.write` / `data.delete` | P1（✅ 已实现） | 二进制不进模型：只传本地路径与字节数 |
 | `dv_audit` | audits 表 + changedata 解析：记录/表/用户/操作筛选，单记录变更时间线（改前改后） | 这单金额谁改的、改前是多少 | `data.read` | P1（✅ 已实现） | 空结果要区分"没改"与"没开审计"，否则模型会误判 |
 | `dv_view` | 系统视图的建 / 改（改名、加列、删列）/ 删，默认发布 | 给客户列表加一列电话 | `metadata.write`（发布另需 `solution.write`） | P1（✅ 已实现） | 改完不发布界面看不到；`PATCH` 后立刻读回是旧值（平台缓存） |
+| `dv_workflow` | workflows 表：工作流/业务规则/操作，show 含触发器、范围、mode 与 xaml/clientdata | 这条业务规则为什么没触发 | `data.read` | P1（✅ 已实现，只读） | 业务规则与工作流同一张表，靠 category 区分；云流定义不在这些列 |
+| `dv_pluginreg` | pluginassemblies / plugintypes / steps / images：按消息、表、阶段、类型查，step 含配置与映像 | 这个插件挂在哪个消息、为什么没进 | `data.read` | P1（✅ 已实现，只读） | 步骤的表来自 sdkmessagefilter 展开；写（plugin.write）后置 |
 
 **既有原语的补充项**：
 
@@ -501,7 +505,7 @@ dsh-d365-agent/
 
 - `dv_job`（✅ 已实现，待重启实测）、`dv_diag`（✅ 已实现）、`dv_import`（✅ 已实现：plan-import/execute/status/export，待重启实测）。
 - `dv_view`（✅ 已实现：create / update（改名、加列、删列）/ delete，默认发布）。
-- 新增原语：`dv_search`（✅ 已实现 `query`）、`dv_org`（✅ 已实现 `show` 只读）、`dv_workflow`、`dv_pluginreg`、`dv_snapshot`/`dv_diff`、`dv_assess`（见 5.5）。
+- 新增原语：`dv_search`（✅ 已实现 `query`）、`dv_org`（✅ 已实现 `show` 只读）、`dv_workflow`（✅ 已实现，只读）、`dv_pluginreg`（✅ 已实现，只读）、`dv_snapshot`/`dv_diff`、`dv_assess`（见 5.5）。
 - 窗体编辑（formxml 结构化补丁）。
 - Skill 管理页、轨迹蒸馏创作、plan 试跑、来源展示。
 - 权限矩阵的业务语言说明与开关变更审计。

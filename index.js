@@ -1,7 +1,7 @@
 /**
  * `dsh-d365-agent` — Dataverse tooling for DSH.
  *
- * Twenty-two tools, one gated data path:
+ * Twenty-four tools, one gated data path:
  *   dv_env              register environments, test them, read the permission matrix (edits are page-only)
  *   dv_query            count / group / sample / query / fetchxml over business records
  *   dv_write            create / update / upsert / associate, plus plan-batch + execute
@@ -23,6 +23,8 @@
  *   dv_diag             plug-in trace logs and failed-job summary
  *   dv_audit            audit trail: who changed what, old → new per column
  *   dv_view             create / edit (rename, add/remove columns) / delete system views
+ *   dv_workflow         classic workflows / business rules / actions: list, show with triggers
+ *   dv_pluginreg        plug-in assemblies, types, steps, images (read only)
  *   dv_import           CSV import via the platform engine (plan → parse → transform → import), CSV export
  *
  * Every Dataverse request goes through `lib/gateway.js`, which checks the
@@ -60,6 +62,8 @@ import { register as registerJob } from './tools/job.js'
 import { register as registerDiag } from './tools/diag.js'
 import { register as registerAudit } from './tools/audit.js'
 import { register as registerView } from './tools/view.js'
+import { register as registerWorkflow } from './tools/workflow.js'
+import { register as registerPluginreg } from './tools/pluginreg.js'
 import { register as registerImport } from './tools/import.js'
 
 export const name = 'dsh-d365-agent'
@@ -128,6 +132,8 @@ export function apply(ctx, config = {}) {
     registerDiag(ctx, runtime),
     registerAudit(ctx, runtime),
     registerView(ctx, runtime),
+    registerWorkflow(ctx, runtime),
+    registerPluginreg(ctx, runtime),
     registerImport(ctx, runtime),
   ]
 
