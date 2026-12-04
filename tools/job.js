@@ -112,14 +112,16 @@ export function register(ctx, runtime) {
         const state = STATE_FILTERS[String(args.state ?? 'failed')]
         if (state) filters.push(state)
         if (Number.isInteger(args.type)) filters.push(`operationtype eq ${args.type}`)
+        const query = {
+          $select: 'asyncoperationid,name,messagename,operationtype,statecode,statuscode,createdon,completedon,errorcode,friendlymessage,message,retrycount',
+          $orderby: 'createdon desc',
+          $top: top,
+        }
+        // `state: all` means "no filter" — pass no key at all, never undefined.
+        if (filters.length > 0) query.$filter = filters.join(' and ')
         const response = await runtime.gateway.request(key, env, {
           path: 'asyncoperations',
-          query: {
-            $select: 'asyncoperationid,name,messagename,operationtype,statecode,statuscode,createdon,completedon,errorcode,friendlymessage,message,retrycount',
-            $filter: filters.join(' and ') || undefined,
-            $orderby: 'createdon desc',
-            $top: top,
-          },
+          query,
           capability: 'ops.read',
           signal: exec?.signal,
           tool: 'dv_job',
