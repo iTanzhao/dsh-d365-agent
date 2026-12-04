@@ -68,6 +68,7 @@ window.__ModuleLoader__.load({
         'skill.source.local': 'local',
         'loading': 'Loading…',
         'error.http': 'Request failed (HTTP {status})',
+        'error.routeMissing': 'The Host does not know this route yet — it was started before the latest update. Restart DSH, then refresh this page.',
         'form.new': 'Add environment',
         'form.edit': 'Edit environment {key}',
         'field.key': 'key (dev / test / prod)',
@@ -184,6 +185,7 @@ window.__ModuleLoader__.load({
         'skill.source.local': '本地',
         'loading': '加载中…',
         'error.http': '请求失败（HTTP {status}）',
+        'error.routeMissing': '宿主还不认识这个接口（通常是上次改动后没重启）。重启 DSH 后再刷新本页。',
         'form.new': '新增环境',
         'form.edit': '编辑环境 {key}',
         'field.key': 'key（dev / test / prod）',
@@ -362,7 +364,10 @@ window.__ModuleLoader__.load({
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
-        const message = data.error ?? t('error.http', { status: response.status })
+        const fallback = response.status === 400 || response.status === 404
+          ? `${t('error.http', { status: response.status })} ${t('error.routeMissing')}`
+          : t('error.http', { status: response.status })
+        const message = data.error ?? fallback
         throw new Error(data.hint ? `${message} ${data.hint}` : message)
       }
       return data
