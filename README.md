@@ -52,6 +52,7 @@ plugin_manager install_bundle target=<repo-root>
 | `dv_form` | metadata.write（发布另需 solution.write） | 主窗体 FormXml：list / show / 加字段 / 删字段 / 改显示名，默认发布（只支持主窗体） |
 | `dv_pluginreg` | data.read | 插件程序集 / 类型 / 步骤 / 映像：按消息、表、阶段查注册（只读） |
 | `dv_import` | data.write / data.read | CSV 导入（平台引擎：解析→转换→导入）与导出 |
+| `dv_diff` | metadata.read（两端） | 两环境元数据对照：表 / 列（类型、必填、长度）/ 选项集值 / 视图列，只回差异 |
 
 写操作统一「计划 → 确认 → 执行」；元数据与批次计划 10 分钟过期、与环境和内容 hash 绑定。
 

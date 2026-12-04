@@ -67,6 +67,7 @@ import { register as registerWorkflow } from './tools/workflow.js'
 import { register as registerPluginreg } from './tools/pluginreg.js'
 import { register as registerImport } from './tools/import.js'
 import { register as registerForm } from './tools/form.js'
+import { register as registerDiff } from './tools/diff.js'
 
 export const name = 'dsh-d365-agent'
 
@@ -138,6 +139,7 @@ export function apply(ctx, config = {}) {
     registerPluginreg(ctx, runtime),
     registerImport(ctx, runtime),
     registerForm(ctx, runtime),
+    registerDiff(ctx, runtime),
   ]
 
   if (typeof ctx.effect === 'function') {

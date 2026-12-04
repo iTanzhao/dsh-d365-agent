@@ -261,6 +261,7 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_pluginreg` | 插件程序集 / 类型 / 步骤 / 映像：列表与步骤详情（已实现，只读） | `data.read` | 是 | 否 |
 | `dv_form` | 主窗体 FormXml：list / show / 加字段 / 删字段 / 改显示名；默认发布（已实现；只支持主窗体） | `metadata.write`（发布另需 `solution.write`） | 否 | 是 |
 | `dv_import` | CSV 导入（平台引擎：Parse→Transform→ImportRecords）与导出、状态（已实现） | `data.write` / `data.read` | 是 | 是 |
+| `dv_diff` | 两环境元数据对照：表 / 列（类型、必填、长度）/ 选项集值 / 视图列；两端在进程内读完只回差异（已实现） | `metadata.read`（两端） | 是 | 否 |
 
 ### 5.2 批量语义
 
@@ -296,7 +297,7 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_org` | organization 设置 | 组织版本、插件跟踪、附件上限 | `data.read` | P1（✅ 已实现 `show`，只读；写设置仍走管理界面） | 管理员日常，但不属于表结构 |
 | `dv_workflow` | 经典工作流 / 业务规则 / 动作 | 这个流程为什么没跑 | `metadata.read` + `workflow.write` | P1 | 需新增操作类 |
 | `dv_pluginreg` | 插件类型 / 步骤 / 映像 | 改 filtering attributes、加 image | `plugin.write` | P1 | 需新增操作类 |
-| `dv_snapshot` / `dv_diff` | 元数据快照与环境差异 | dev 和 sit 差了什么 | `metadata.read` | P1 | 只读，价值高、风险低 |
+| `dv_snapshot` / `dv_diff` | 元数据快照与环境差异 | dev 和 sit 差了什么 | `metadata.read` | P1（`dv_diff` ✅ 已实现；快照未做） | 只读，价值高、风险低；原始行不出进程，只回差异 |
 | `dv_assess` | 导入影响：层覆盖、组件缺失、选项值丢失 | 这个方案导到 UAT 会不会炸 | `metadata.read` | P1 | 只读，导入前必查 |
 | `dv_duplicate` | 重复检测规则、RetrieveDuplicates、Merge 编排 | 把重复客户合了 | `data.read` / `data.write` | P2（✅ 已实现 rules/check/merge） | 单次 Merge 走 `dv_invoke` 亦可 |
 | `dv_attachment` | 备注附件（annotation）与文件/图片列的上传、下载、删除 | 把合同 PDF 挂到这个客户 | `data.read` / `data.write` / `data.delete` | P1（✅ 已实现） | 二进制不进模型：只传本地路径与字节数 |
@@ -507,7 +508,7 @@ dsh-d365-agent/
 
 - `dv_job`（✅ 已实现，重启实测通过：failed 列出、get 详情、cancel 确认流）、`dv_diag`（✅ 已实现，实测：summary/trace 可用）、`dv_import`（✅ 已实现：plan-import/execute/status/export，已实测）。
 - `dv_view`（✅ 已实现：create / update（改名、加列、删列）/ delete，默认发布）。
-- 新增原语：`dv_search`（✅ 已实现 `query`）、`dv_org`（✅ 已实现 `show` 只读）、`dv_workflow`（✅ 已实现，只读）、`dv_pluginreg`（✅ 已实现，只读）、`dv_snapshot`/`dv_diff`、`dv_assess`（见 5.5）。
+- 新增原语：`dv_search`（✅ 已实现 `query`）、`dv_org`（✅ 已实现 `show` 只读）、`dv_workflow`（✅ 已实现，只读）、`dv_pluginreg`（✅ 已实现，只读）、`dv_diff`（✅ 已实现：表/列/选项集/视图对照，两端只回差异）、`dv_snapshot`、`dv_assess`（见 5.5）。
 - 窗体编辑：`dv_form`（✅ 已实现：list / show / 加字段 / 删字段 / 改显示名，默认发布，只支持主窗体）。
 - Skill 管理页、轨迹蒸馏创作、plan 试跑、来源展示。
 - 权限矩阵的业务语言说明与开关变更审计。
