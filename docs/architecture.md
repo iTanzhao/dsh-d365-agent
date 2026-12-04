@@ -287,8 +287,8 @@ v1 只支持一种认证：**应用用户 + 客户端密钥（client credentials
 | `dv_whoami` | WhoAmI | 我连的是哪个环境、我是谁 | —（只读） | P0 | 兼作「测试连接」的返回体，见 4.7 |
 | `dv_access` 增读动作 `check` | RetrievePrincipalAccess / RetrieveUserPrivileges | 为什么我看不到、改不了这条记录 | `data.read` | P0 | 不补就只能靠 403 反推，模型会反复试错 |
 | `dv_webresource` | webresource 增删改查、发布、挂方案 | 改 JS、换图标、上传图片 | `metadata.write` + `solution.write` | P0 | 开发者日常；内容走本地路径，不收 base64 |
-| `dv_search` | Dataverse search | 全文搜客户 | `data.read` | P1 | `contains()` 在大量数据上不可用 |
-| `dv_org` | organization 设置 | 开审计、改小数精度、邮件集成 | `metadata.write` | P1 | 管理员日常，但不属于表结构 |
+| `dv_search` | Dataverse search | 全文搜客户 | `data.read` | P1（✅ 已实现 `query`，需环境开启相关性搜索） | `contains()` 在大量数据上不可用 |
+| `dv_org` | organization 设置 | 组织版本、插件跟踪、附件上限 | `data.read` | P1（✅ 已实现 `show`，只读；写设置仍走管理界面） | 管理员日常，但不属于表结构 |
 | `dv_workflow` | 经典工作流 / 业务规则 / 动作 | 这个流程为什么没跑 | `metadata.read` + `workflow.write` | P1 | 需新增操作类 |
 | `dv_pluginreg` | 插件类型 / 步骤 / 映像 | 改 filtering attributes、加 image | `plugin.write` | P1 | 需新增操作类 |
 | `dv_snapshot` / `dv_diff` | 元数据快照与环境差异 | dev 和 sit 差了什么 | `metadata.read` | P1 | 只读，价值高、风险低 |
@@ -495,7 +495,7 @@ dsh-d365-agent/
 **P1（可扩展）**
 
 - `dv_job`（✅ 已实现，待重启实测）、`dv_diag`（✅ 已实现）、`dv_import`（✅ 已实现：plan-import/execute/status/export，待重启实测）。
-- 新增原语：`dv_search`、`dv_org`、`dv_workflow`、`dv_pluginreg`、`dv_snapshot`/`dv_diff`、`dv_assess`（见 5.5）。
+- 新增原语：`dv_search`（✅ 已实现 `query`）、`dv_org`（✅ 已实现 `show` 只读）、`dv_workflow`、`dv_pluginreg`、`dv_snapshot`/`dv_diff`、`dv_assess`（见 5.5）。
 - 窗体编辑（formxml 结构化补丁）。
 - Skill 管理页、轨迹蒸馏创作、plan 试跑、来源展示。
 - 权限矩阵的业务语言说明与开关变更审计。

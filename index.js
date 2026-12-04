@@ -1,7 +1,7 @@
 /**
  * `dsh-d365-agent` — Dataverse tooling for DSH.
  *
- * Sixteen tools, one gated data path:
+ * Eighteen tools, one gated data path:
  *   dv_env              register environments, test them, read the permission matrix (edits are page-only)
  *   dv_query            count / group / sample / query / fetchxml over business records
  *   dv_write            create / update / upsert / associate, plus plan-batch + execute
@@ -9,6 +9,8 @@
  *   dv_access           grant / modify / revoke / assign record access
  *   dv_state            business state transitions (win, lose, close, reopen)
  *   dv_whoami           which application user and roles a request really runs as
+ *   dv_search           full-text search across the organization (needs relevance search on)
+ *   dv_org              organization identity and a curated slice of settings (read only)
  *   dv_webresource      list / read / write web resources (code that ships)
  *   dv_metadata_read    tables, columns, forms, views, option sets, relationships
  *   dv_metadata_write   plan then apply schema / form / view changes
@@ -40,6 +42,8 @@ import { register as registerDelete } from './tools/delete.js'
 import { register as registerAccess } from './tools/access.js'
 import { register as registerState } from './tools/state.js'
 import { register as registerWhoami } from './tools/whoami.js'
+import { register as registerSearch } from './tools/search.js'
+import { register as registerOrg } from './tools/org.js'
 import { register as registerWebresource } from './tools/webresource.js'
 import { register as registerMetadataRead } from './tools/metadata-read.js'
 import { register as registerMetadataWrite } from './tools/metadata-write.js'
@@ -102,6 +106,8 @@ export function apply(ctx, config = {}) {
     registerAccess(ctx, runtime),
     registerState(ctx, runtime),
     registerWhoami(ctx, runtime),
+    registerSearch(ctx, runtime),
+    registerOrg(ctx, runtime),
     registerWebresource(ctx, runtime),
     registerMetadataRead(ctx, runtime),
     registerMetadataWrite(ctx, runtime),

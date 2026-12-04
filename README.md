@@ -29,6 +29,8 @@ plugin_manager install_bundle target=<repo-root>
 | --- | --- | --- |
 | `dv_env` | — | 环境注册 / 连接测试 / 权限矩阵 |
 | `dv_whoami` | data.read | 当前身份、组织、角色 |
+| `dv_search` | data.read | 组织级全文搜索（需环境开启相关性搜索） |
+| `dv_org` | data.read | 组织身份与常用设置（只读） |
 | `dv_query` | data.read | 查询 / 计数 / 分组 / FetchXML |
 | `dv_write` | data.write | 增改 / upsert / 关联 / 批量 |
 | `dv_delete` | data.delete | 按 GUID 删除（级联按关系设置） |
