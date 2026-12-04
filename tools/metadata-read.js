@@ -60,6 +60,15 @@ export function register(ctx, runtime) {
       const { key, env } = await runtime.findEnv(args)
       const top = Math.min(Number(args.top ?? 200) || 200, 1000)
       const signal = exec?.signal
+      // Metadata rows answer only equality filters; a `contains` here would come
+      // back as a 501 that reads like "this API is disabled", which sends people
+      // looking at the wrong problem. Refuse locally with the actual rule.
+      if (args.filter && /\b(contains|startswith|endswith)\s*\(/i.test(args.filter)) {
+        throw new DvError('元数据的 $filter 只支持等值（eq），不支持 contains / startswith / endswith。', {
+          code: 'metadata-filter-limited',
+          hint: '用 name=<精确逻辑名> 查一条，或先不带 filter 列出，再在结果里筛选。',
+        })
+      }
       const page = (path, query, capability = 'metadata.read') => runtime.gateway.getAll(key, env, path, {
         query: { ...query, $top: String(top) },
         maxRecords: top,
