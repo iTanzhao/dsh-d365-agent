@@ -48,16 +48,6 @@ window.__ModuleLoader__.load({
         'tab.plans': 'Pending plans',
         'tab.audit': 'Audit',
         'tab.skills': 'Skills',
-        'tab.about': 'About',
-        'about.tagline': 'A gated Dataverse companion for the DSH agent.',
-        'about.desc': 'Every Dataverse call goes through one gateway; every write is planned, confirmed and executed once. Skills are Markdown instructions that compose the dv_* tools — they never widen permissions.',
-        'about.version': 'Version',
-        'about.license': 'License',
-        'about.author': 'Author',
-        'about.tools': 'Tools',
-        'about.capabilities': 'Operation classes',
-        'about.invariants': 'Two invariants, enforced in code, not configurable: write only after a plan is confirmed, and reach Dataverse only through the gateway. Safety rules are not skills and cannot be disabled.',
-        'about.repo': 'Source',
         'skill.desc': 'Skills are Markdown instructions: they compose the dv_* tools and never widen permissions. Toggle them for this machine; built-in skills can be disabled but not deleted. Changes apply to sessions started after the restart notice below.',
         'skill.head.name': 'Name',
         'skill.head.source': 'Source',
@@ -187,16 +177,6 @@ window.__ModuleLoader__.load({
         'tab.plans': '待执行计划',
         'tab.audit': '审计',
         'tab.skills': '技能',
-        'tab.about': '关于',
-        'about.tagline': '带闸门的 Dataverse 助手，服务于 DSH Agent。',
-        'about.desc': '每次 Dataverse 调用都走同一个网关；每次写操作都先出计划、经人确认、只执行一次。技能是 Markdown 说明书，只组合 dv_* 工具，不扩大权限。',
-        'about.version': '版本',
-        'about.license': '许可证',
-        'about.author': '作者',
-        'about.tools': '工具',
-        'about.capabilities': '操作类',
-        'about.invariants': '两条不变量（代码强制、不可配置）：写操作必须先计划后确认；所有 Dataverse 访问必须经过网关。安全规则不是技能，不能被停用。',
-        'about.repo': '源码',
         'skill.desc': '技能是 Markdown 说明书：只组合已有的 dv_* 工具，不能扩大权限。启停只影响本机新开的会话；内置技能可以停用、不能删除。修改保存后按下方提示重启 DSH。',
         'skill.head.name': '名称',
         'skill.head.source': '来源',
@@ -981,35 +961,6 @@ window.__ModuleLoader__.load({
         h('pre', { style: S.pre }, entries.map((entry) => JSON.stringify(entry)).join('\n')))
     }
 
-    /** ---- About ----------------------------------------------------------- */
-
-    function AboutPane({ about }) {
-      useLocaleRevision()
-
-      const rows = [
-        [t('about.version'), about?.version || '—'],
-        [t('about.license'), about?.license || '—'],
-        [t('about.author'), about?.author || '—'],
-        [t('about.tools'), String(about?.tools ?? '—')],
-        [t('about.capabilities'), String(about?.capabilities ?? '—')],
-      ]
-
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
-        h('p', { style: { ...S.desc, fontWeight: 600 } }, t('about.tagline')),
-        h('p', { style: S.desc }, t('about.desc')),
-        h('table', { style: S.table }, h('tbody', null, rows.map(([name, value]) =>
-          h('tr', { key: name },
-            h('td', { style: { ...S.hint, padding: '4px 8px', whiteSpace: 'nowrap' } }, name),
-            h('td', { style: { padding: '4px 8px' } }, value))))),
-        h('p', { style: S.hint }, t('about.invariants')),
-        about?.repository
-          ? h('p', { style: S.desc },
-            t('about.repo') + '：',
-            h('a', { href: about.repository, target: '_blank', rel: 'noreferrer' }, about.repository))
-          : null,
-      )
-    }
-
     /** ---- Page ------------------------------------------------------------ */
 
     function SettingsPage() {
@@ -1040,7 +991,6 @@ window.__ModuleLoader__.load({
         { id: 'plans', label: t('tab.plans') },
         { id: 'skills', label: t('tab.skills') },
         { id: 'audit', label: t('tab.audit') },
-        { id: 'about', label: t('tab.about') },
       ]
 
       return h('div', { style: S.page },
@@ -1062,9 +1012,7 @@ window.__ModuleLoader__.load({
                 ? h(PlansPane, { onError: setError })
                 : tab === 'skills'
                   ? h(SkillPane)
-                  : tab === 'about'
-                    ? h(AboutPane, { about: config.about })
-                    : h(AuditPane, { onError: setError }))
+                  : h(AuditPane, { onError: setError }))
     }
 
     function apply(ctx) {
