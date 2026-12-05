@@ -4,6 +4,7 @@
   "type": "module",
   "description": "Dataverse agent toolkit for DSH: one gated data path, plan-before-write, and Markdown skills for repeatable D365 work.",
   "license": "MIT",
+  "icon": "icon.svg",
   "author": "iTanzhao",
   "repository": {
     "type": "git",
