@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 0.5.2 (alpha) — 2026-12-05
+
+### Plugin listing metadata
+
+- The package now ships `locale/en.json` and `locale/zh.json` with `meta.title` and `meta.description`, exported as `./locale/*.json`. DSH's Plugin Manager and Settings read those fields to show the name and one-line description without activating the plugin; previously the row had no description.
+
 ## 0.5.1 (alpha) — 2026-12-05
 
 ### Fixes found by a second review

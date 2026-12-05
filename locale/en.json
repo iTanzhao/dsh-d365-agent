@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "D365 Agent",
+    "description": "A gated Dynamics 365 companion for the agent: it looks things up, changes records and settings, but always shows you a plain-language plan first and only acts after you approve. Register an environment in Settings to start."
+  }
+}

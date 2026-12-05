@@ -2,6 +2,12 @@
 
 # 变更记录
 
+## 0.5.2 (alpha) — 2026-12-05
+
+### 插件列表元数据
+
+- 新增 `locale/en.json` 与 `locale/zh.json`，通过 `meta.title` / `meta.description` 提供插件标题与一行简介，并在 `exports` 中导出 `./locale/*.json`。DSH 的插件管理与设置页无需启用插件即可读到这两个字段；此前列表行只有名字、没有简介。
+
 ## 0.5.1 (alpha) — 2026-12-05
 
 ### 二次审查发现的问题修复

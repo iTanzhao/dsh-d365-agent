@@ -1,6 +1,6 @@
 {
   "name": "dsh-d365-agent",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "type": "module",
   "description": "Dataverse agent toolkit for DSH: one gated data path, plan-before-write, and Markdown skills for repeatable D365 work.",
   "license": "MIT",
@@ -15,7 +15,8 @@
   },
   "exports": {
     ".": "./index.js",
-    "./client": "./client.js"
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "index.js",
@@ -25,6 +26,7 @@
     "tools/*.js",
     "skills/**",
     "other_skills/**",
+    "locale/*.json",
     "README.md"
   ],
   "dsh": {
