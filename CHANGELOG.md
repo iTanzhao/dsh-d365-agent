@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 0.5.2 (alpha) — 2026-12-05
+
+### About tab
+
+- The settings page gained an **About** tab: version, license, author, tool and operation-class counts, the two code-enforced invariants, and a link to the repository. Values come from `package.json` and the live tool registry, so the page cannot drift from the build.
+
 ## 0.5.1 (alpha) — 2026-12-05
 
 ### Fixes found by a second review
