@@ -936,7 +936,7 @@ window.__ModuleLoader__.load({
             h('strong', null, t('plans.viewTitle', { id: detail.plan.id })),
             h('button', { style: S.btn(), onClick: () => setDetail(null) }, t('plans.viewClose'))),
           h('pre', { style: { margin: '6px 0 0', maxHeight: '360px', overflow: 'auto', fontSize: '12px', whiteSpace: 'pre-wrap' } },
-            JSON.stringify(detail.plan ?? detail, null, 2))) : null)
+            JSON.stringify({ plan: detail.plan, result: detail.result ?? null, preview: detail.preview ?? null }, null, 2))) : null)
     }
 
     /** ---- Audit ----------------------------------------------------------- */

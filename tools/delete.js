@@ -19,7 +19,7 @@
 import { DvError } from '../lib/errors.js'
 import { assertRecordKey, table } from '../lib/format.js'
 import { assertPlanUsable, claimPlan, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
-import { resolveEntityInfo } from '../lib/entity-set.js'
+import { resolveEntityInfo, resolveEntitySet } from '../lib/entity-set.js'
 import { assertCapability } from '../lib/policy.js'
 import { textOut } from '../lib/tool-runtime.js'
 
@@ -54,7 +54,7 @@ async function entityInfo(runtime, key, env, entity, signal) {
   return resolveEntityInfo(runtime, key, env, entity, { signal, tool: 'dv_delete' })
 }
 
-async function matching(runtime, key, env, set, idName, filter, top, signal) {
+async function matching(runtime, key, env, set, idName, filter, top, signal, { sampling = false } = {}) {
   // Follow pages instead of a single `$top` request: a server-side page size
   // smaller than our budget used to return a short list that looked complete,
   // and the caller then deleted "all" of them.
@@ -66,6 +66,8 @@ async function matching(runtime, key, env, set, idName, filter, top, signal) {
   })
   const ids = page.value.map((row) => row?.[idName]).filter(Boolean)
   if (page.truncated || ids.length !== page.value.length) {
+    // A deliberate sample asks for `top` rows only; a short page is expected.
+    if (sampling) return ids
     throw new DvError(`按条件读回的记录不完整：最多只取到 ${top} 条。`, {
       code: 'filter-too-large',
       hint: '收窄 filter 或调高 max（上限 5000），重新生成计划；不要用不完整的清单删除。',
@@ -122,8 +124,8 @@ export function register(ctx, runtime) {
       const config = await runtime.cfg()
       assertCapability(config.policy, key, 'data.delete')
 
-      if (args.action === 'plan-filter') return planFilter({ runtime, key, env, args, exec })
-      if (args.action === 'execute') return executePlan({ runtime, key, env, args, exec })
+      if (args.action === 'plan-filter') return planFilter({ runtime, key, env, args, exec, ctx })
+      if (args.action === 'execute') return executePlan({ runtime, key, env, args, exec, ctx })
 
       const set = await resolveEntitySet(runtime, key, env, args.entity, { signal: exec?.signal, tool: 'dv_delete' })
 
@@ -180,7 +182,7 @@ export function register(ctx, runtime) {
   })
 }
 
-async function planFilter({ runtime, key, env, args, exec }) {
+async function planFilter({ runtime, key, env, args, exec, ctx }) {
   const filter = filterOf(args.filter)
   const info = await entityInfo(runtime, key, env, args.entity, exec?.signal)
   const cap = Math.min(Number.isSafeInteger(args.max) && args.max > 0 ? args.max : MAX_FILTER, MAX_FILTER)
@@ -191,7 +193,7 @@ async function planFilter({ runtime, key, env, args, exec }) {
       hint: '收窄 filter，或显式传 max（上限 5000）；不要靠一次删除清空整表。',
     })
   }
-  const sample = await matching(runtime, key, env, info.set, info.idName, filter, Math.min(SAMPLE, count), exec?.signal)
+  const sample = await matching(runtime, key, env, info.set, info.idName, filter, Math.min(SAMPLE, count), exec?.signal, { sampling: true })
   const plan = await createPlan(runtime, {
     kind: 'delete-filter',
     envKey: key,
@@ -210,7 +212,7 @@ async function planFilter({ runtime, key, env, args, exec }) {
   return textOut(lines.join('\n'))
 }
 
-async function executePlan({ runtime, key, env, args, exec }) {
+async function executePlan({ runtime, key, env, args, exec, ctx }) {
   if (!args.planId) throw new DvError('需要 planId。', { code: 'bad-args' })
   const plan = await loadPlan(runtime, args.planId)
   if (plan.kind !== 'delete-filter') {
@@ -219,7 +221,7 @@ async function executePlan({ runtime, key, env, args, exec }) {
   assertPlanUsable(plan, { envKey: key, envUrl: env.url })
   const payload = plan.payload ?? {}
   const { filter, cap } = payload
-  const info = await entityInfo(runtime, key, env, args.entity, exec?.signal)
+  const info = await entityInfo(runtime, key, env, payload.entity ?? args.entity, exec?.signal)
   if (payload.set !== info.set) {
     throw new DvError(`计划 ${plan.id} 针对的是 ${payload.set ?? '?'}，不是 ${info.set}。`, { code: 'plan-entity-mismatch' })
   }
@@ -231,7 +233,7 @@ async function executePlan({ runtime, key, env, args, exec }) {
 
   const sample = count === 0
     ? []
-    : await matching(runtime, key, env, info.set, payload.idName ?? info.idName, filter, Math.min(SAMPLE, count), exec?.signal)
+    : await matching(runtime, key, env, info.set, payload.idName ?? info.idName, filter, Math.min(SAMPLE, count), exec?.signal, { sampling: true })
   const detail = [
     `计划：${plan.id}（载荷摘要 ${plan.hash.slice(0, 12)}）`,
     `环境：${key}（${env.url}）`,
@@ -283,7 +285,9 @@ async function executePlan({ runtime, key, env, args, exec }) {
           outcomes.push({ id, status: 'unknown', error: '未收到该条结果（前块失败或响应不完整），请核对后再重试。' })
           continue
         }
-        if (result.ok) {
+        if (result.unknown) {
+          outcomes.push({ id, status: 'unknown', error: result.error ?? '响应不完整，结果不可信。' })
+        } else if (result.ok) {
           outcomes.push({ id, status: 'deleted' })
         } else {
           const message = result.data?.error?.message ?? (result.text ? String(result.text).slice(0, 200) : `HTTP ${result.status}`)

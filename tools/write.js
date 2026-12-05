@@ -12,6 +12,7 @@ import { DvError } from '../lib/errors.js'
 import { assertEntityName, assertRecordKey, json, table } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
 import { capabilityForRelationship } from '../lib/relationships.js'
+import { capabilityForEntity } from '../lib/security-entities.js'
 import { assertPlanUsable, cancelPlan, claimPlan, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
 import { resolveEntitySet, resolvePrimaryId } from '../lib/entity-set.js'
 import { textOut } from '../lib/tool-runtime.js'
@@ -167,6 +168,14 @@ export function register(ctx, runtime) {
       const { key, env } = await runtime.findEnv(args)
       const signal = exec?.signal
       const set = await resolveEntitySet(runtime, key, env, args.entity, { signal, tool: 'dv_write' })
+      // Writes to security administration tables need `security.write`, even
+      // though they are ordinary POST/PATCH requests. The gateway repeats this
+      // check on the path so a caller that skips the tool cannot slip past.
+      const config = await runtime.cfg()
+      for (const name of [args.entity, set, args.targetEntity]) {
+        const security = capabilityForEntity(name)
+        if (security && name !== undefined) assertCapability(config.policy, key, security)
+      }
 
       if (args.action === 'create' || args.action === 'update') {
         const values = assertValues(args.values)
@@ -409,10 +418,10 @@ export function register(ctx, runtime) {
           `失败策略: ${onError === 'abort' ? '遇到失败立即停止' : '继续并记录失败'}。`,
           '',
           ...(records.length
-            ? ['记录样例（前 3 条，完整载荷可用设置页「待执行计划 → 查看」逐条核对）:', records.slice(0, 3).map(summarizeRecord).join('\n')]
+            ? ['记录样例（前 10 条，完整载荷可用设置页「待执行计划 → 查看」逐条核对）:', records.slice(0, 10).map(summarizeRecord).join('\n'), ...(records.length > 10 ? [`… 共 ${records.length} 条，以上为前 10 条。`] : [])]
             : []),
           ...(links.length
-            ? ['关系样例（前 3 条）:', links.slice(0, 3).map((link) => `${link.action} ${link.entity}(${link.id}) ↔ ${link.targetEntity}(${link.targetId}) via ${link.relationship}`).join('\n')]
+            ? ['关系样例（前 10 条）:', links.slice(0, 10).map((link) => `${link.action} ${link.entity}(${link.id}) ↔ ${link.targetEntity}(${link.targetId}) via ${link.relationship}`).join('\n'), ...(links.length > 10 ? [`… 共 ${links.length} 条，以上为前 10 条。`] : [])]
             : []),
           '',
           '记录与关系在同一个计划里，确认后一起执行。',
@@ -470,6 +479,15 @@ export function register(ctx, runtime) {
                 })
                 continue
               }
+              if (result.unknown) {
+                outcomes.push({
+                  index: record.index,
+                  action: record.id ? 'update' : 'create',
+                  status: 'unknown',
+                  error: result.error ?? '响应不完整，结果不可信。',
+                })
+                continue
+              }
               if (result.ok) {
                 outcomes.push({
                   index: record.index,
@@ -485,7 +503,10 @@ export function register(ctx, runtime) {
           }
           // Relationship changes run one by one through the normal gateway so a
           // single bad link reports its own error instead of poisoning a batch.
-          let aborted = false
+          // `onError=abort` means the plan stops at the first failure, and
+          // relationship changes are part of the same plan: a failed record
+          // batch must not be followed by link writes that assume those ids.
+          let aborted = onError === 'abort' && outcomes.some((item) => item.status === 'failed' || item.status === 'unknown')
           for (let position = 0; position < links.length; position++) {
             const link = links[position]
             const outcomeIndex = records.length + position
@@ -549,7 +570,8 @@ export function register(ctx, runtime) {
         const done = outcomes.filter((item) => item.status === 'ok').length
         const failed = outcomes.filter((item) => item.status === 'failed').length
         const unknown = outcomes.filter((item) => item.status === 'unknown').length
-        await finishPlan(runtime, claimed, failed > 0 && onError === 'abort' ? 'failed' : 'executed', { outcomes })
+        const planStatus = unknown > 0 ? 'unknown' : (failed > 0 && onError === 'abort' ? 'failed' : 'executed')
+        await finishPlan(runtime, claimed, planStatus, { outcomes })
         const heading = `批量执行完成：成功 ${done}，失败 ${failed}${unknown ? `，结果未知 ${unknown}` : ''}。`
         if ((args.detail ?? 'summary') === 'full') {
           return textOut(`${heading}\n${table(outcomes, [
@@ -561,7 +583,7 @@ export function register(ctx, runtime) {
           ])}`)
         }
         const shown = outcomes.filter((item) => item.status !== 'ok').slice(0, 10)
-        const pointer = `完整逐条结果在设置页「待执行计划 → 查看」（计划 ${claimed.id}）；加 detail="full" 可在此直接打印。`
+        const pointer = `完整逐条结果在设置页「待执行计划 → 查看」（计划 ${claimed.id}，已执行计划也在列表里）；加 detail="full" 可在此直接打印。`
         const failures = shown.length
           ? `\n失败/未发送样例（最多 10 条）:\n${table(shown, [
               { key: 'index', label: '#' },

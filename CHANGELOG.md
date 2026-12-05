@@ -2,6 +2,17 @@
 
 # Changelog
 
+## 0.5.1 (alpha) — 2026-12-05
+
+### Fixes found by a second review
+
+- **Filter deletes can be planned again.** `dv_delete action=plan-filter` sampled `min(10, count)` ids and then refused any page that looked truncated, so every match set above 10 was rejected. Sampling is now explicit: a short page is expected, and the plan records the real count.
+- **Filter deletes no longer fail on a missing context.** The execute path called `confirm(ctx, …)` without passing `ctx`; it also resolved the entity set but never imported the resolver.
+- **Security administration tables need `security.write`.** Creating, updating, or upserting a row in `systemusers`, `roles`, `fieldpermissions`, `teams`, `businessunits`, or `fieldsecurityprofiles` previously required only `data.write`, which is exactly the "open the gate for myself" shortcut this project refuses. The gateway applies the same check by path, so the rule survives a caller that skips the tool layer.
+- **Collection names trust the set, not the singular guess.** `resolveEntitySet` accepted a de-singularized logical name before asking for the set name itself. It now tries the exact logical name, then the collection name, and only accepts a singularized hit when it resolves back to the same set. Cache keys include the organization URL, so changing an environment's URL does not reuse the previous org's metadata.
+- **Approvals show what they write.** Write cards list up to 10 records/links (with a count of the rest), single-write plans render their payload on the settings page, and plan details include the execution result. Finished plans stay visible in the plans list so the "per-row results are in settings" pointer is true.
+- **`onError=abort` actually aborts.** A record-batch failure stops the relationship writes in the same plan; a `$batch` response with missing parts marks the chunk `unknown` (never "HTTP 0") and counts as a failure for abort.
+
 ## 0.5.0 (alpha) — 2026-12-05
 
 ### Hardening and read-side ergonomics

@@ -252,7 +252,7 @@ The full tool list, arguments and measured results are in the tool table of `REA
 |---|---|---|---|---|
 | `dv_env` | Environment registration, connectivity check, read-only view of the capability matrix (the matrix can be changed only on the settings page) | — (local) | — | No |
 | `dv_query` | Query records; OData and FetchXML; paging, count, group | `data.read` | Yes | No |
-| `dv_write` | Create/update/upsert by alternate key; N:1 bind; N:N associate | `data.write` | Yes (≤1000/batch) | Yes |
+| `dv_write` | Create/update/upsert by alternate key; N:1 bind; N:N associate | `data.write` (+ `security.write` for security tables) | Yes (≤1000/batch) | Yes |
 | `dv_delete` | Delete by ids (≤1000, one confirmation); delete by filter goes through "preview plan → execute", re-evaluating at execution and aborting above the cap; cascade behaviour follows the cascade setting configured on the relationship | `data.delete` | Yes | Yes |
 | `dv_access` | Share, modify share, revoke share, change owner | `data.access` | Yes | Yes |
 | `dv_metadata_read` | Read any metadata resource | `metadata.read` | Yes | No |
