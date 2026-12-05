@@ -156,6 +156,17 @@ node --test test/*.test.js
 
 项目没有外部依赖、没有构建步骤；`client.js` 是 DSH Web 壳直接加载的纯 ESM。
 
+## 发布
+
+在仓库的 `NPM_TOKEN` secret（Settings → Secrets and variables → Actions）里放一个 npm token，然后推版本标签：
+
+```text
+npm version patch        # 改 package.json 并生成 vX.Y.Z 标签
+git push --follow-tags   # 触发 .github/workflows/publish.yml
+```
+
+工作流会校验「标签版本 = package.json 版本」、跑 `node --test`，再带 provenance 发布。只推 `main` 不会发布。全新包名会先走 npm 的 staged publish 审核，第一版可能要等一段时间才出现。
+
 ## 许可证
 
 [MIT](LICENSE)——可以用、可以改、可以分发，保留版权声明即可。

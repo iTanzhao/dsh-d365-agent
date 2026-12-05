@@ -156,6 +156,17 @@ node --test test/*.test.js
 
 The project has no external dependencies and no build step; `client.js` is plain ESM loaded by the DSH web shell.
 
+## Releasing
+
+Put an npm token in the repository secret `NPM_TOKEN` (Settings → Secrets and variables → Actions), then push a version tag:
+
+```text
+npm version patch        # bumps package.json and creates vX.Y.Z
+git push --follow-tags   # triggers .github/workflows/publish.yml
+```
+
+The workflow checks that the tag equals `package.json`'s version, runs `node --test`, and publishes with provenance. A push to `main` alone never publishes. A brand-new package name goes through npm's staged-publish review first, so the first version may take a while to appear.
+
 ## License
 
 [MIT](LICENSE) — use it, fork it, ship it; keep the copyright notice.
