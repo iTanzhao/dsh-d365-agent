@@ -437,7 +437,7 @@ Auxiliary path: a wizard-style Q&A, suitable for describing a process from scrat
 | Environments | Environment list, add/edit, connectivity test (returns whoami), authentication method (fixed to client secret in v1), credential status and expiry reminder (no plaintext shown) |
 | Permissions | Environment × operation class matrix; business-language description for each item; checked independently per environment, with no built-in environment tiering |
 | Pending | Suspended plans, confirm/cancel, execution history |
-| Skills | Implemented: list (name/source/description/enabled), enable/disable, import a local `.md` via the file picker (lands in `${dataDir}/skills/`, same name rejected), remove local; builtin can only be disabled, not deleted; body preview / generate from a session / validation result are still P1 |
+| Skills | Implemented: list (name/source/description/enabled), enable/disable, add a local `.md` via the file picker (copied into `${dataDir}/skills/`, same name rejected), remove local (deletes that copy; the picked original is untouched); builtin can only be disabled; body preview / generate from a session / validation result are still P1 |
 | Reports | Audit events, failed requests, disk usage |
 | General | Language, retention period, local skill directory, log level |
 

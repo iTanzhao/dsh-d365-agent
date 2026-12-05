@@ -2,14 +2,14 @@
 
 # Changelog
 
-## 0.6.1 (alpha) — 2026-12-05
+## 0.6.2 (alpha) — 2026-12-05
 
 ### Changed
 
-- Removing a local skill now only takes it off the skills list (recorded in `config.json`)
-  and **keeps the Markdown file on disk**, matching "remove from the plugin, not from my
-  disk". Add or upload the same file name again to bring it back. Bundled skills stay
-  disable-only.
+- Adding a local skill now **copies** the picked `.md` into `<data dir>/skills/`, and removing
+  it deletes that copy. The file you originally picked is never modified — so removing a skill
+  no longer risks deleting a file outside the plugin, and re-adding the same file no longer
+  produces a duplicate-id error.
 
 ## 0.6.0 (alpha) — 2026-12-05
 

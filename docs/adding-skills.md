@@ -72,9 +72,10 @@ without forking the project.
   file, **restart DSH**; the settings page shows a reminder.
 - The skills tab can enable or disable each skill. Disabling only removes it
   from what the model is offered; it is not a permission gate.
-- Bundled skills can be disabled but not removed. Community and local files are
-  files on disk: removing one only takes it off the list (the file is kept);
-  add it again with 添加本地技能, or delete the file yourself.
+- Bundled skills can be disabled but not removed. Adding a local skill copies the
+  picked file into `<dataDir>/skills/`; removing it deletes that copy. The file you
+  originally picked is never modified. Community skills live in `other_skills/` in
+  the checkout and are never copied.
 
 ## 4. Quality bar
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -107,19 +107,20 @@ test('skill frontmatter parses, and local files join the bundled catalog', async
   assert.equal(catalog.find((item) => item.source === 'bundled')?.enabled, true)
 })
 
-test('removing a local skill keeps the file and only hides it from the catalog', async () => {
+test('local skills are the files inside the data dir skills folder', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'd365-agent-skills-'))
   await mkdir(join(dataDir, 'skills'), { recursive: true })
   const file = join(dataDir, 'skills', 'demo.md')
   await writeFile(file, '---\nname: local-demo\ndescription: local skill\n---\n\nSteps')
 
-  const hidden = { skills: { disabled: [], added: [], hidden: ['demo.md'] } }
-  assert.equal(allSkills(hidden, dataDir).some((skill) => skill.id === 'local-demo'), false)
-  assert.equal(readFileSync(file, 'utf8').includes('local-demo'), true)
+  // The catalog reads whatever .md files are there; removing one deletes the
+  // file, which the settings page route does (see lib/webui.js). Extra config
+  // keys from older versions (e.g. hidden) are ignored.
+  const config = { skills: { disabled: [], added: [], hidden: ['demo.md'] } }
+  assert.equal(allSkills(config, dataDir).find((skill) => skill.id === 'local-demo')?.source, 'local')
 
-  // Un-hiding it (re-adding the file) brings the skill back without a restart.
-  const shown = { skills: { disabled: [], added: [], hidden: [] } }
-  assert.equal(allSkills(shown, dataDir).find((skill) => skill.id === 'local-demo')?.source, 'local')
+  await rm(file)
+  assert.equal(allSkills(config, dataDir).some((skill) => skill.id === 'local-demo'), false)
 })
 
 test('community files register from other_skills, skip templates, and lose to local copies', async () => {

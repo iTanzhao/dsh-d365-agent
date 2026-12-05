@@ -127,7 +127,7 @@ Day-to-day operations and governance (why they are split this way and what is de
 - `d365-agent-audit-investigation` — audit tracing: single-record timelines, queries by user/window, old→new values, a targeted rollback plan.
 - `d365-agent-webresource-maintenance` — web resource publishing: find references, back up, write in small steps, publish, hard-refresh regress.
 
-Manage them on the settings page (**Skills** tab): enable/disable, import a local `.md` via file picker, update, remove. Removing a local skill only takes it off the list — the Markdown file stays on disk in the data directory. Built-in skills can only be disabled. Changes are local; restart DSH for new sessions.
+Manage them on the settings page (**Skills** tab): enable/disable, add a local `.md` via file picker, update, remove. Adding copies the picked file into the plugin data folder (`<data dir>/skills/`); removing deletes that copy and never the original file you picked. Built-in skills can only be disabled. Changes are local; restart DSH for new sessions.
 
 Three sources, one priority: **local > community > bundled**. A local file with the same `name` overrides a community or built-in skill, which is how a team adapts a playbook without forking the project.
 
