@@ -7,7 +7,7 @@
  * into arbitrary URL construction.
  */
 import { DvError } from '../lib/errors.js'
-import { assertEntityName, json } from '../lib/format.js'
+import { assertEntityName, json, listJson } from '../lib/format.js'
 import { textOut } from '../lib/tool-runtime.js'
 
 const RESOURCES = ['entities', 'attributes', 'forms', 'views', 'option_sets', 'relationships', 'keys', 'custom_apis', 'sitemaps']
@@ -87,6 +87,7 @@ export function register(ctx, runtime) {
         select: { type: 'string', description: 'Comma-separated properties; defaults per resource.' },
         top: { type: 'integer', description: 'Row cap (default 200).' },
         read_page: { type: 'string', description: 'Continue from the `@odata.nextLink` a previous call returned (do not edit it).' },
+        detail: { type: 'string', enum: ['summary', 'full'], description: 'listing detail: summary (first 10 rows + total) or full (default summary).' },
         environment: { type: 'string', description: 'Environment key; the default is used when omitted.' },
       },
     },
@@ -107,6 +108,9 @@ export function register(ctx, runtime) {
       const signal = exec?.signal
       const displayLanguage = Number(process.env.D365_AGENT_DISPLAY_LANGUAGE ?? runtime.config?.displayLanguage ?? 0) || undefined
       const pick = display(displayLanguage)
+      // Reading is the same; only the amount echoed back changes. Default keeps
+      // the conversation small: first rows plus the real total.
+      const detail = args.detail ?? 'summary'
       // Continuation: `@odata.nextLink` from a previous page. Only a link minted
       // by this environment is accepted (checked inside gatePage).
       if (exec?.readPage) {
@@ -116,7 +120,7 @@ export function register(ctx, runtime) {
           tool: 'dv_metadata_read',
         })
         applyDisplayNames(page.value, pick)
-        return textOut(`${page.value.length} 行${page.nextLink ? '（还有下一页）' : '（最后一页）'}\n${json(page.value)}${nextPageNote(page.nextLink)}`)
+        return textOut(`${page.value.length} 行${page.nextLink ? '（还有下一页）' : '（最后一页）'}\n${listJson(page.value, { detail })}${nextPageNote(page.nextLink)}`)
       }
       // Metadata rows answer only equality filters; a `contains` here would come
       // back as a 501 that reads like "this API is disabled", which sends people
@@ -153,7 +157,7 @@ export function register(ctx, runtime) {
         })
         const value = response.data?.value ?? []
         applyDisplayNames(value, pick)
-        return textOut(`${value.length} 张表${languageNote(displayLanguage)}\n${json(value)}`)
+        return textOut(`${value.length} 张表${languageNote(displayLanguage)}\n${listJson(value, { detail })}`)
       }
 
       if (!args.entity) {
@@ -180,7 +184,7 @@ export function register(ctx, runtime) {
           $orderby: 'LogicalName',
         })
         applyDisplayNames(value, pick)
-        return textOut(`${value.length} 个列${truncated ? '（已截断）' : ''}${languageNote(displayLanguage)}\n${json(value)}`)
+        return textOut(`${value.length} 个列${truncated ? '（已截断）' : ''}${languageNote(displayLanguage)}\n${listJson(value, { detail })}`)
       }
 
       if (args.resource === 'forms') {
@@ -188,7 +192,7 @@ export function register(ctx, runtime) {
           $select: args.select ?? 'name,type,objecttypecode,formactivationstate',
           $filter: `objecttypecode eq '${escape(entity)}'`,
         })
-        return textOut(`${value.length} 个窗体${truncated ? '（已截断）' : ''}\n${json(value)}`)
+        return textOut(`${value.length} 个窗体${truncated ? '（已截断）' : ''}\n${listJson(value, { detail })}`)
       }
 
       if (args.resource === 'views') {
@@ -196,7 +200,7 @@ export function register(ctx, runtime) {
           $select: args.select ?? 'name,querytype,returnedtypecode,isdefault',
           $filter: `returnedtypecode eq '${escape(entity)}'`,
         })
-        return textOut(`${value.length} 个视图${truncated ? '（已截断）' : ''}\n${json(value)}`)
+        return textOut(`${value.length} 个视图${truncated ? '（已截断）' : ''}\n${listJson(value, { detail })}`)
       }
 
       if (args.resource === 'option_sets') {
@@ -246,12 +250,12 @@ export function register(ctx, runtime) {
           $select: 'uniquename,name,displayname,bindingtype,isfunction,allowedsteptype',
           ...(args.filter ? { $filter: args.filter } : {}),
         })
-        return textOut(`${value.length} 个自定义 API${truncated ? '（已截断）' : ''}\n${json(value)}`)
+        return textOut(`${value.length} 个自定义 API${truncated ? '（已截断）' : ''}\n${listJson(value, { detail })}`)
       }
 
       if (args.resource === 'sitemaps') {
         const { value } = await page('msdyn_sitemaps', {})
-        return textOut(`${value.length} 个站点地图\n${json(value)}`)
+        return textOut(`${value.length} 个站点地图\n${listJson(value, { detail })}`)
       }
 
       throw new DvError(`未知 resource：${args.resource}`, { code: 'bad-resource', hint: `可用：${RESOURCES.join(', ')}。` })

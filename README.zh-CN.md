@@ -80,7 +80,7 @@ dv_env action=set-permission environment=dev capability=data.write enabled=true
 | `dv_metadata_write` | metadata.write | 列 / 选项值 / 表 / 关系 / 视图列（计划发布） |
 | `dv_view` | metadata.write（发布需 solution.write） | 系统视图：新建 / 改（改名、增删列）/ 删；默认发布 |
 | `dv_form` | metadata.write（发布需 solution.write） | 主窗体 FormXml：查看 / 加字段 / 删字段 / 改显示名；默认发布 |
-| `dv_webresource` | webresource.write | Web 资源的新增与更新 |
+| `dv_webresource` | webresource.write（预览读取需 webresource.read） | Web 资源的新增与更新；`preview` 生成沙箱化的本地 HTML 预览 |
 | `dv_translate` | metadata.read / metadata.write | 按语言的本地化显示名，改完发布 |
 | `dv_solution` | solution.write | 解决方案、组件、发布、导出 / 导入 |
 | `dv_security` | security.write（读取需 role.admin） | 角色、团队、成员、权限 |
@@ -140,10 +140,11 @@ dv_env action=set-permission environment=dev capability=data.write enabled=true
 
 - 窗体：`dv_form` 只改**主窗体**的字段（加/删/改显示名），自定义子窗体、分栏布局、设计器级操作仍在浏览器里做。
 - 不做 N:N 数据迁移；不做云流编辑、SSRS 报表、备份恢复、环境生命周期（PPAC）。
-- 没有 ribbon diff、站点地图、图表/仪表板的写入口；不能删列、改列类型、配自动编号、建备用键、上传程序集——这些都在 UI 或解决方案里做。
-- 删除没有回收站兜底：`dv_delete` 的计划先给条数和样例 id，执行即最终。
+- 没有 ribbon diff、站点地图、图表/仪表板的写入口；不改列类型、不配自动编号、不建备用键——这些在 UI 或解决方案里做。删列/删表与插件程序集上传已支持为「计划 + 确认」动作（`plan-delete-attribute`、`plan-delete-entity`、`upload-assembly`）。
+- 删除确认后即最终；`dv_delete action=restore` 能还原仍在回收站窗口内的软删除记录，但没人保证窗口有多长。
 - 直连拦截能识别把 org URL 当参数传的常见形态；手写 `curl` 仍可绕过。网关不是网络边界。
 - `dv_invoke` 是逃生口不是万能钥匙：未登记消息按 `message-unclassified` 拒绝。
+- `dv_webresource action=preview` 不在聊天里渲染：它只写一个本地文件，资源跑在 `sandbox="allow-scripts"`（opaque origin）的 iframe 里，CSP 禁止一切外部请求、表单、弹窗与顶层跳转；上限 256KB、仅 HTML、每次都要确认。是否打开这个文件由你决定，其中的脚本也碰不到 DSH 页面和网络。
 - 翻译：Web API 没有翻译包导入导出，`dv_translate` 只改显示名标签。
 
 ## 开发

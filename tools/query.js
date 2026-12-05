@@ -7,7 +7,7 @@
  * by `data.read` for the environment.
  */
 import { DvError } from '../lib/errors.js'
-import { assertEntityName, assertRecordKey, json, table } from '../lib/format.js'
+import { assertEntityName, assertRecordKey, json, listJson, table } from '../lib/format.js'
 import { textOut } from '../lib/tool-runtime.js'
 import { resolveEntityInfo, resolveEntitySet } from '../lib/entity-set.js'
 
@@ -135,6 +135,7 @@ export function register(ctx, runtime) {
         fetchxml: { type: 'string', description: 'For action=fetchxml: the FilterXML document.' },
         view: { type: 'string', description: 'Saved view name or GUID; runs the view\'s FetchXML (overrides other filters).' },
         page: { type: 'string', description: 'For query: the「下一页」link returned by a previous call. Fetch it as-is; it already carries filter/select/orderby.' },
+      detail: { type: 'string', enum: ['summary', 'full'], description: 'Row detail: summary (first 10 + total) or full (default summary).' },
         top: { type: 'integer', description: 'Rows to return (default 25, max 500).' },
         environment: { type: 'string', description: 'Environment key; the default is used when omitted.' },
       },
@@ -155,6 +156,8 @@ export function register(ctx, runtime) {
       const set = await resolveEntitySet(runtime, key, env, args.entity, { signal: exec?.signal, tool: 'dv_query' })
       const top = Math.max(1, Math.min(Number(args.top ?? 25) || 25, 500))
       const signal = exec?.signal
+      // Default keeps row echoes small: first rows + total, full on request.
+      const detail = args.detail ?? 'summary'
 
       if (args.action === 'count') {
         const count = await runtime.gateway.count(key, env, set, {
@@ -196,7 +199,7 @@ export function register(ctx, runtime) {
           signal,
           tool: 'dv_query',
         })
-        return textOut(`${value.length} 条（最多 ${Math.min(top, 100)}，列：${select}）${truncated ? '（已截断）' : ''}\n${json(value)}`)
+        return textOut(`${value.length} 条（最多 ${Math.min(top, 100)}，列：${select}）${truncated ? '（已截断）' : ''}\n${listJson(value, { detail })}`)
       }
 
       if (args.action === 'fetchxml') {
@@ -209,7 +212,7 @@ export function register(ctx, runtime) {
           signal,
           tool: 'dv_query',
         })
-        return textOut(`${value.length} 条${truncated ? '（已截断）' : ''}\n${json(value)}`)
+        return textOut(`${value.length} 条${truncated ? '（已截断）' : ''}\n${listJson(value, { detail })}`)
       }
 
       // A saved view is the org's own FetchXML: run it instead of guessing filters.
@@ -252,7 +255,7 @@ export function register(ctx, runtime) {
           signal,
           tool: 'dv_query',
         })
-        return textOut(`视图「${row.name}」：${value.length} 条${truncated ? '（已截断）' : ''}\n${json(value)}`)
+        return textOut(`视图「${row.name}」：${value.length} 条${truncated ? '（已截断）' : ''}\n${listJson(value, { detail })}`)
       }
 
       // Continuation: fetch the page behind a link returned earlier.
@@ -304,7 +307,7 @@ export function register(ctx, runtime) {
         tool: 'dv_query',
       })
       return textOut(
-        `${value.length} 条${truncated ? '（已截断）' : ''}\n${json(value)}`
+        `${value.length} 条${truncated ? '（已截断）' : ''}\n${listJson(value, { detail })}`
         + `${nextLink ? `\n下一页：${nextLink}` : ''}`,
       )
     },

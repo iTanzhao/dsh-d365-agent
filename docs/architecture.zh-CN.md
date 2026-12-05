@@ -464,6 +464,8 @@ env_scope: [dev, sit]                  # 空 = 不分环境
 
 ### 8.2 诚实边界
 
+- Web 资源预览（`dv_webresource action=preview`）是本地沙箱文件，不是聊天内渲染：`sandbox="allow-scripts"` 且不带 `allow-same-origin`、CSP `default-src 'none'`、上限 256KB、仅 HTML、每次预览都确认。要在聊天里渲染组织 HTML 需要宿主支持，本插件刻意不做。
+
 - 能保证：**本 agent 发起的操作**不绕过配置。
 - 不能保证：同机其他人用浏览器/命令行直接操作 Dataverse。
 - 若要求后者，需网络层代理或条件访问策略，成本高一个量级，v1 不做。

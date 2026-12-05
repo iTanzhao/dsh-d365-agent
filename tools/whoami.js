@@ -84,20 +84,27 @@ export function register(ctx, runtime) {
       const roles = value(settled[1])
       const org = value(settled[2])?.value?.[0]
       const roleNames = (roles?.value ?? []).map((role) => role.name)
-      const failed = settled.filter((result) => result.status === 'rejected').length
+      const failedLabels = ['应用用户', '角色', '组织信息']
+        .filter((_, index) => settled[index].status === 'rejected')
       return textOut([
         `环境: ${key}（${env.url}）`,
         kv({
-          组织: org?.name ?? `（组织 id ${orgId}）`,
-          版本: version ?? '',
-          身份类型: user?.applicationid ? '应用用户（application user）' : '普通用户',
-          用户: `${user?.fullname ?? ''} <${user?.domainname ?? ''}>`,
+          组织: org ? org.name : `（未知：组织信息读取失败；组织 id ${orgId}）`,
+          版本: version ?? '（未知）',
+          身份类型: user ? (user.applicationid ? '应用用户（application user）' : '普通用户') : '（未知：应用用户读取失败）',
+          用户: user ? `${user.fullname ?? ''} <${user.domainname ?? ''}>` : '（未知）',
           '用户 id': userId,
           '应用 id': user?.applicationid,
-          角色: roleNames.length > 0 ? roleNames.join(', ') : '（无角色）',
+          角色: roles === undefined
+            ? '（未知：角色读取失败，不是“没有角色”）'
+            : roleNames.length > 0 ? roleNames.join(', ') : '（无角色）',
         }),
-        failed ? `\n注意：${failed} 个详情查询失败（身份本身没问题），多为应用用户缺读取权限。` : '',
-        roleNames.length === 0 ? '\n注意：应用用户没有角色，任何表读取都会 403；先在目标组织里给它分配角色（最小权限）。' : '',
+        failedLabels.length
+          ? `\n⚠ 部分详情未读到（${failedLabels.join('、')}）：身份本身没问题，通常是应用用户缺读取权限；上面的“未知”不是“空”。`
+          : '',
+        roles !== undefined && roleNames.length === 0
+          ? '\n注意：应用用户没有角色，任何表读取都会 403；先在目标组织里给它分配角色（最小权限）。'
+          : '',
         user?.applicationid
           ? '\n身份是应用用户：所有写操作在 Dataverse 审计里都记为这个应用，不区分具体操作人。'
           : '',

@@ -80,7 +80,7 @@ Skill files are plain text: they can only produce instructions, they cannot add 
 | `dv_metadata_write` | metadata.write | Columns, option values, tables, relationships, view columns (planned + published) |
 | `dv_view` | metadata.write (+ solution.write to publish) | System views: create / update (rename, add/remove columns) / delete; publishes by default |
 | `dv_form` | metadata.write (+ solution.write to publish) | Main form FormXml: list / show / add field / remove field / relabel; publishes by default |
-| `dv_webresource` | webresource.write | Create / update web resources |
+| `dv_webresource` | webresource.write (preview reads: webresource.read) | Create / update web resources; `preview` writes a sandboxed local HTML preview |
 | `dv_translate` | metadata.read / metadata.write | Localized display names by language, then publish |
 | `dv_solution` | solution.write | Solutions, components, publish, export / import |
 | `dv_security` | security.write (reads: role.admin) | Roles, teams, members, privileges |
@@ -140,10 +140,11 @@ Writing your own skill (file format, quality checklist, private-skill placement,
 
 - FormXml: `dv_form` edits fields on the **main form** only (add/remove/relabel). Custom sub-forms, multi-column layout and designer-level work stay in the browser.
 - No N:N data migration; no cloud-flow editing, SSRS reports, backup/restore or environment lifecycle (PPAC).
-- No ribbon diff, site map or chart/dashboard writes; no column deletion or type change; no auto-number, alternate keys or assembly upload — those steps belong to the UI or a solution.
-- Deletes have no recycle bin behind them: `dv_delete` plans show count and sample ids, and execution is final.
+- No ribbon diff, site map or chart/dashboard writes; no column type change; no auto-number or alternate keys — those steps belong to the UI or a solution. Column/table deletion and plug-in assembly upload exist as plan + confirm actions (`plan-delete-attribute`, `plan-delete-entity`, `upload-assembly`).
+- Deletes are final once confirmed; `dv_delete action=restore` can bring back soft-deleted records that are still inside the recycle bin window, but nothing promises that window is long enough.
 - The direct-access guard catches common tool arguments that point at an org URL; a hand-written `curl` can still bypass it. It is accident prevention, not an enforceable boundary — if you need a guarantee, put host-level egress rules or a network policy around the harness as well.
 - `dv_invoke` is an escape hatch, not a master key: unknown messages are refused by `message-unclassified`.
+- `dv_webresource action=preview` never renders inside the chat: it writes one local file whose resource runs in `sandbox="allow-scripts"` (opaque origin) with a CSP that blocks every external request, form, popup and top-level navigation; 256 KB cap, HTML only, one confirmation each time. Opening that file is the user's decision, and its scripts stay unable to reach the DSH page or the network.
 - Translation: the Web API exposes no translation zip import/export, so `dv_translate` edits display labels only.
 
 ## Development

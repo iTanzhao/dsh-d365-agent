@@ -464,6 +464,8 @@ Auxiliary path: a wizard-style Q&A, suitable for describing a process from scrat
 
 ### 8.2 Honest Boundaries
 
+- Web resource preview (`dv_webresource action=preview`) is a local sandboxed file, not in-chat rendering: `sandbox="allow-scripts"` without `allow-same-origin`, CSP `default-src 'none'`, 256 KB cap, HTML only, per-preview confirmation. Chat rendering of org HTML would need host support and is deliberately out of scope.
+
 - Guaranteed: operations **initiated by this agent** do not bypass configuration.
 - Not guaranteed: other people on the same machine operating Dataverse directly from a browser/command line.
 - If the latter is required, a network-layer proxy or conditional access policy is needed; that is an order of magnitude more expensive, and v1 does not do it.

@@ -127,41 +127,67 @@ export function apply(ctx, config = {}) {
     if (typeof ctx.effect === 'function') ctx.effect(() => disposeGuard)
   }
 
+  // One manifest for all tools. Wrapping `register` gives a single list that a
+  // duplicate would fail loudly on, and `runtime.toolManifest` lets diagnostics
+  // (and the capability-consistency test) see exactly what got registered.
+  const toolNames = []
+  const toolRegistry = new Proxy(ctx.tools, {
+    get(target, prop, receiver) {
+      if (prop === 'register') {
+        return (definition) => {
+          const name = definition?.name
+          if (typeof name !== 'string' || !name) throw new Error('工具定义缺少 name')
+          if (toolNames.includes(name)) throw new Error(`重复注册工具：${name}`)
+          toolNames.push(name)
+          return target.register(definition)
+        }
+      }
+      return Reflect.get(target, prop, receiver)
+    },
+  })
+  const toolCtx = new Proxy(ctx, {
+    get(target, prop, receiver) {
+      if (prop === 'tools') return toolRegistry
+      return Reflect.get(target, prop, receiver)
+    },
+  })
+  runtime.toolManifest = toolNames
+
   const disposers = [
-    registerEnv(ctx, runtime),
-    registerQuery(ctx, runtime),
-    registerWrite(ctx, runtime),
-    registerDelete(ctx, runtime),
-    registerAccess(ctx, runtime),
-    registerState(ctx, runtime),
-    registerWhoami(ctx, runtime),
-    registerSearch(ctx, runtime),
-    registerOrg(ctx, runtime),
-    registerWebresource(ctx, runtime),
-    registerMetadataRead(ctx, runtime),
-    registerMetadataWrite(ctx, runtime),
-    registerSolution(ctx, runtime),
-    registerSecurity(ctx, runtime),
-    registerInvoke(ctx, runtime),
-    registerDuplicate(ctx, runtime),
-    registerAttachment(ctx, runtime),
-    registerJob(ctx, runtime),
-    registerDiag(ctx, runtime),
-    registerAudit(ctx, runtime),
-    registerView(ctx, runtime),
-    registerWorkflow(ctx, runtime),
-    registerPluginreg(ctx, runtime),
-    registerImport(ctx, runtime),
-    registerForm(ctx, runtime),
-    registerDiff(ctx, runtime),
-    registerAssess(ctx, runtime),
-registerFieldsecurity(ctx, runtime),
-registerChart(ctx, runtime),
-registerDashboard(ctx, runtime),
-    registerSitemap(ctx, runtime),
-    registerActivity(ctx, runtime),
-    registerQueue(ctx, runtime),
-    registerTranslate(ctx, runtime),
+    registerEnv(toolCtx, runtime),
+    registerQuery(toolCtx, runtime),
+    registerWrite(toolCtx, runtime),
+    registerDelete(toolCtx, runtime),
+    registerAccess(toolCtx, runtime),
+    registerState(toolCtx, runtime),
+    registerWhoami(toolCtx, runtime),
+    registerSearch(toolCtx, runtime),
+    registerOrg(toolCtx, runtime),
+    registerWebresource(toolCtx, runtime),
+    registerMetadataRead(toolCtx, runtime),
+    registerMetadataWrite(toolCtx, runtime),
+    registerSolution(toolCtx, runtime),
+    registerSecurity(toolCtx, runtime),
+    registerInvoke(toolCtx, runtime),
+    registerDuplicate(toolCtx, runtime),
+    registerAttachment(toolCtx, runtime),
+    registerJob(toolCtx, runtime),
+    registerDiag(toolCtx, runtime),
+    registerAudit(toolCtx, runtime),
+    registerView(toolCtx, runtime),
+    registerWorkflow(toolCtx, runtime),
+    registerPluginreg(toolCtx, runtime),
+    registerImport(toolCtx, runtime),
+    registerForm(toolCtx, runtime),
+    registerDiff(toolCtx, runtime),
+    registerAssess(toolCtx, runtime),
+    registerFieldsecurity(toolCtx, runtime),
+    registerChart(toolCtx, runtime),
+    registerDashboard(toolCtx, runtime),
+    registerSitemap(toolCtx, runtime),
+    registerActivity(toolCtx, runtime),
+    registerQueue(toolCtx, runtime),
+    registerTranslate(toolCtx, runtime),
   ]
 
   if (typeof ctx.effect === 'function') {

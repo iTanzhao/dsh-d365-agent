@@ -147,7 +147,6 @@ export function register(ctx, runtime) {
         capability: 'data.delete',
         signal: exec?.signal,
         tool: 'dv_delete',
-        chunkSize: runtime.inline.batchChunkSize ?? 50,
       })
       const outcomes = ids.map((id, index) => {
         const result = results[index]
@@ -276,7 +275,6 @@ async function executePlan({ runtime, key, env, args, exec }) {
         signal: exec?.signal,
         tool: 'dv_delete',
         planId: claimed.id,
-        chunkSize: runtime.inline.batchChunkSize ?? 50,
       })
       for (let index = 0; index < batch.length; index++) {
         const id = batch[index]

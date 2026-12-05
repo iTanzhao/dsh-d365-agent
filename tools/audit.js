@@ -110,6 +110,7 @@ export function register(ctx, runtime) {
         operation: { type: 'string', enum: ['create', 'update', 'delete', 'access', 'upsert'], description: 'For query: operation type.' },
         hours: { type: 'integer', description: 'Look-back window in hours (1-8760, default 168 = 7 days).' },
         top: { type: 'integer', description: 'Rows to return (1-200, default 20).' },
+        detail: { type: 'string', enum: ['summary', 'full'], description: 'For history: summary lists the first 10 changes (default); full lists all.' },
         environment: { type: 'string', description: 'Environment key; the default is used when omitted.' },
       },
     },

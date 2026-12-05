@@ -453,7 +453,6 @@ export function register(ctx, runtime) {
               signal,
               tool: 'dv_write',
               planId: claimed.id,
-              chunkSize: runtime.inline.batchChunkSize ?? 50,
               onError,
             })
             for (let index = 0; index < claimedRecords.length; index++) {

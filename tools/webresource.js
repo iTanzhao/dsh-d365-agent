@@ -11,9 +11,10 @@ import { dirname, join, resolve } from 'node:path'
 import { DvError } from '../lib/errors.js'
 import { json, table } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
+import { PREVIEW_MAX_BYTES, writePreviewFile } from '../lib/preview.js'
 import { textOut } from '../lib/tool-runtime.js'
 
-const ACTIONS = ['list', 'get', 'create', 'update', 'publish']
+const ACTIONS = ['list', 'get', 'preview', 'create', 'update', 'publish']
 const TYPES = { html: 1, css: 2, js: 3, xml: 4, png: 5, jpg: 6, gif: 7, xsl: 9, ico: 10, svg: 11, resx: 12 }
 const TEXT_TYPES = new Set([1, 2, 3, 4, 9, 11, 12])
 
@@ -119,6 +120,43 @@ export function register(ctx, runtime) {
         }
         const text = textual ? bytes.toString('utf8') : `（二进制，${bytes.length} 字节）`
         return textOut(`Web 资源 ${record.name}（type=${record.webresourcetype}，${bytes.length} 字节）\n${text.length > 20000 ? `${text.slice(0, 20000)}\n…（已截断）` : text}`)
+      }
+
+      if (args.action === 'preview') {
+        assertCapability(config.policy, key, 'webresource.read')
+        const record = await findByName(runtime, key, env, assertName(args.name))
+        if (!record) throw new DvError(`找不到 Web 资源：${args.name}`, { code: 'not-found' })
+        if (Number(record.webresourcetype) !== 1) {
+          throw new DvError(`只有 HTML 类型的 Web 资源可以预览：${record.name}`, {
+            code: 'preview-unsupported',
+            hint: '脚本、样式、图片没有独立可执行的页面；先用 action=get 查看内容。',
+          })
+        }
+        const response = await runtime.gateway.request(key, env, {
+          path: `webresourceset(${record.webresourceid})`,
+          query: { $select: 'content,name,webresourcetype' },
+          capability: 'webresource.read',
+          signal: exec?.signal,
+          tool: 'dv_webresource',
+        })
+        const bytes = Buffer.from(response.data?.content ?? '', 'base64')
+        if (bytes.length > PREVIEW_MAX_BYTES) {
+          throw new DvError(`预览上限 ${PREVIEW_MAX_BYTES / 1024} KB，该资源 ${bytes.length} 字节。`, {
+            code: 'too-large',
+            hint: '先用 action=get saveTo=<文件> 导出后自己打开。',
+          })
+        }
+        const confirmed = await runtime.confirm(ctx, exec, {
+          header: '预览 Web 资源',
+          question: `在隔离 iframe 中运行 ${record.name}（${bytes.length} 字节）？`,
+          detail: `环境: ${key}（${env.url}）\n预览文件会写在本机数据目录的 previews/ 下。\n限制：脚本以 opaque origin 运行、禁止外部网络请求、禁止表单提交/弹窗/顶层跳转；只显示、不发布、不改动环境。`,
+          exec,
+        })
+        if (!confirmed) return textOut('已取消，未生成任何预览。')
+        const target = await writePreviewFile({ dataDir: runtime.dataDir, name: record.name, content: bytes.toString('utf8') })
+        return textOut(
+          `已生成只读预览：${target}\n用浏览器打开该文件即可。脚本运行在隔离 iframe 中，无法访问 DSH 页面、本机文件或外部网络；不会上传到任何地方。`,
+        )
       }
 
       if (args.action === 'create' || args.action === 'update') {

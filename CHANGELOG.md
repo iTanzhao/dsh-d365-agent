@@ -2,6 +2,24 @@
 
 # Changelog
 
+## 0.5.0 (alpha) — 2026-12-05
+
+### Hardening and read-side ergonomics
+
+- **Write 401 is never replayed.** Only GET/HEAD retry after a token refresh; a write that hits 401 now fails with `auth-expired` and says the request may have reached the server, so nobody blindly re-sends a create.
+- **Errors keep the server's words.** Failed responses carry a `detail` with the platform message (up to 8 KB) instead of only a 300-character single line.
+- **Batch results are matched by request.** If the `$batch` response has a different number of parts than requests, every unmatched row is reported as `unknown` instead of silently shifting onto the wrong record.
+- **Reads are compact by default.** Metadata, query, and audit lists show the first 10 rows plus a total; `detail: "full"` returns everything. Row counts no longer flood the model by default.
+- **Partial reads say "unknown", not "empty".** `dv_env check` and `dv_whoami` distinguish "role could not be read" from "no roles", with a warning that the identity has no read access.
+- **Plan files are pruned.** Pending plans older than 7 days (or beyond the newest 200 per environment) are removed on the settings page; `executing` and `unknown` plans are never deleted.
+- **One batch policy.** Chunk size comes from inline config → config → environment, not three hard-coded `50`s.
+- **Registration manifest.** Tool registration is wrapped: duplicate names fail fast and the registered set is available as `runtime.toolManifest`; the capability mapping test keeps the manifest, `TOOL_CAPABILITIES`, and `CAPABILITIES` in sync.
+
+### Sandboxed Web Resource preview
+
+- `dv_webresource action=preview` writes a read-only preview file for an HTML web resource. The resource runs inside `sandbox="allow-scripts"` (opaque origin, never `allow-same-origin`), and the CSP blocks every external request, form submission, popup, and top-level navigation. Size cap 256 KB, HTML only, one confirmation per preview, nothing is uploaded or published.
+- This is a preview, not a renderer inside the chat: DSH renders assistant text, and running org HTML on the chat origin is exactly what this feature refuses to do.
+
 ## 0.4.6 (alpha) — 2026-12-04
 
 - **One plan for records and relationships.** `dv_write action=plan-batch` now accepts `links` ([{action, id, relationship, targetEntity, targetId, entity?}], up to 1000) next to `records`; they execute in the same confirmed plan and the same atomic claim. Security relationships keep requiring `security.write`.

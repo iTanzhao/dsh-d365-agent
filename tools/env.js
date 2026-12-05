@@ -263,14 +263,15 @@ export function register(ctx, runtime) {
         const roles = value(settled[2])
         const version = value(settled[3])?.Version
         const roleNames = (roles?.value ?? []).map((role) => role.name).join(', ')
-        const missing = settled.filter((result) => result.status === 'rejected').length
+        const failedLabels = ['组织信息', '应用用户', '角色', '版本']
+          .filter((_, index) => settled[index].status === 'rejected')
         return textOut(`连接成功：${key}\n${kv({
-          组织: org?.name ?? `（组织 id ${orgId}）`,
-          版本: version ?? '',
-          应用用户: `${user?.fullname ?? ''} <${user?.domainname ?? ''}>`,
-          用户禁用: user?.isdisabled,
-          角色: roleNames || '（无角色）',
-        })}${missing ? `\n注意：${missing} 个详情查询失败（凭据与地址没问题），多为应用用户缺读取权限。` : ''}`)
+          组织: org ? org.name : `（未知：组织信息读取失败；组织 id ${orgId}）`,
+          版本: version ?? '（未知：RetrieveVersion 失败）',
+          应用用户: user ? `${user.fullname ?? ''} <${user.domainname ?? ''}>` : '（未知：应用用户读取失败）',
+          用户禁用: user?.isdisabled ?? '（未知）',
+          角色: roles === undefined ? '（未知：角色读取失败，不是“没有角色”）' : roleNames || '（无角色）',
+        })}${failedLabels.length ? `\n⚠ 部分详情未读到（${failedLabels.join('、')}）：凭据与地址没问题，通常是应用用户缺读取权限；上面的“未知”不是“空”。` : ''}`)
       }
 
       if (args.action === 'permissions') {

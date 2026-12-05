@@ -2,6 +2,25 @@
 
 # 变更记录
 
+## 0.5.0 (alpha) — 2026-12-05
+
+### 加固与读侧体验
+
+- **写请求 401 不再自动重放**：只有 GET/HEAD 会在刷新令牌后重试；写请求报 `auth-expired`，并提示请求可能已到达服务端，避免把 create 重复执行一遍。
+- **错误保留服务端原文**：失败时附带 `detail`（平台消息，最多 8 KB），不再只剩 300 字一行。
+- **批量结果按请求对号入座**：`$batch` 返回段数与请求数不一致时，对不上的行一律记 `unknown`，不再错位到别的记录上。
+- **读工具默认紧凑**：元数据、查询、审计列表默认只显示前 10 行与总数，`detail: "full"` 才全量返回。
+- **读不到就说"未知"**：`dv_env check` 与 `dv_whoami` 区分"角色读取失败"和"没有角色"，并提示应用用户缺读取权限。
+- **计划文件会清理**：设置页加载时删除 7 天前、或每环境超过最新 200 条的待执行计划；`executing`/`unknown` 的计划永不删除。
+- **统一的批量策略**：分块大小按 inline → config → environment 决定，不再三处写死 50。
+- **注册清单**：工具注册被包装，重名立即失败，注册结果挂在 `runtime.toolManifest`；能力映射测试保证清单、`TOOL_CAPABILITIES`、`CAPABILITIES` 三方一致。
+
+### Web 资源沙箱预览
+
+- `dv_webresource action=preview` 为 HTML 类型的 Web 资源生成只读预览文件：资源在 `sandbox="allow-scripts"` 的 iframe 中运行（opaque origin，绝不带 `allow-same-origin`），CSP 禁止一切外部请求、表单提交、弹窗与顶层跳转；上限 256 KB、仅 HTML、每次预览都需确认、不上传也不发布。
+- 这是"预览"，不是聊天内渲染：DSH 只渲染助手文本，而"在聊天里执行组织里的 HTML"正是这个能力拒绝做的事。
+
+
 ## 0.4.6 (alpha) — 2026-12-04
 
 - **记录与关系放进同一个计划。** `dv_write action=plan-batch` 现在可以同时收 `records` 与 `links`（[{action, id, relationship, targetEntity, targetId, entity?}]，上限 1000）；同一个确认、同一个原子认领执行。安全类关系仍要求 `security.write`。
