@@ -2,6 +2,13 @@
 
 # 变更记录
 
+## 0.4.6 (alpha) — 2026-12-04
+
+- **记录与关系放进同一个计划。** `dv_write action=plan-batch` 现在可以同时收 `records` 与 `links`（[{action, id, relationship, targetEntity, targetId, entity?}]，上限 1000）；同一个确认、同一个原子认领执行。安全类关系仍要求 `security.write`。
+- **技能操作改成图标。** 技能表用带 title 的启停/移除图标按钮，本地文件选择器移到页面顶部。
+- **元数据优先按 key 查。** 先试 `EntityDefinitions(LogicalName='x')`，失败再退回 `$filter`，并对集合名做单数推导（`accounts` → `account`），平台拒绝 metadata `$filter` 时也能解析。
+- **新增中英方法论文档：边问边改，把一次交付写成技能。** `docs/writing-skills-by-interview.md` / `.zh-CN.md` 讲怎么用真实环境提问、把每个回答变成可检查的规则，附可抄的提示词。
+
 ## 0.4.5 (alpha) — 2026-12-04
 
 ### 代码审查后的加固

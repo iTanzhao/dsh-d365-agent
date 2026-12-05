@@ -58,7 +58,7 @@ window.__ModuleLoader__.load({
         'skill.disable': 'Disable',
         'skill.remove': 'Remove',
         'skill.add': 'Add local skill',
-        'skill.pick': 'Choose .md file…',
+        'skill.pick': 'Load local .md…',
         'skill.path': 'Absolute path to a .md file',
         'skill.empty': 'No skills found.',
         'skill.restart': 'Skill changes are saved now; restart DSH so new sessions see them.',
@@ -187,7 +187,7 @@ window.__ModuleLoader__.load({
         'skill.disable': '停用',
         'skill.remove': '移除',
         'skill.add': '添加本地技能',
-        'skill.pick': '选择 .md 文件…',
+        'skill.pick': '加载本地 md…',
         'skill.path': '本机 .md 文件的绝对路径',
         'skill.empty': '还没有技能。',
         'skill.restart': '技能设置已保存；重启 DSH 后新会话生效。',
@@ -815,23 +815,6 @@ window.__ModuleLoader__.load({
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
         h('p', { style: S.desc }, t('skill.desc')),
         note ? h('p', { style: { ...S.hint, color: T.danger } }, note) : null,
-        skills.length === 0
-          ? h('div', { style: S.hint }, t('skill.empty'))
-          : h(Table, { head: [t('skill.head.name'), t('skill.head.source'), t('skill.head.description'), t('skill.head.state'), t('skill.head.actions')] },
-            skills.map((skill) => h('tr', { key: skill.id },
-              h('td', { style: S.td }, h('code', null, skill.name)),
-              h('td', { style: S.td }, t(`skill.source.${skill.source ?? 'local'}`)),
-              h('td', { style: S.td }, skill.description),
-              h('td', { style: S.td }, skill.enabled ? '✓' : '—'),
-              h('td', { style: S.td },
-                h('button', {
-                  style: S.btn(skill.enabled ? 'danger' : 'primary'),
-                  onClick: () => toggle(skill),
-                  disabled: busy === skill.id,
-                }, skill.enabled ? t('skill.disable') : t('skill.enable')),
-                skill.source === 'local' && skill.path
-                  ? h('button', { style: { ...S.btn('danger'), marginLeft: '6px' }, onClick: () => remove(skill), disabled: busy === skill.id }, t('skill.remove'))
-                  : null)))),
         h('div', { style: S.row },
           h('input', {
             ref: fileRef,
@@ -845,6 +828,32 @@ window.__ModuleLoader__.load({
             onClick: () => fileRef.current?.click(),
             disabled: busy === 'upload',
           }, busy === 'upload' ? t('skill.adding') : t('skill.pick'))),
+        skills.length === 0
+          ? h('div', { style: S.hint }, t('skill.empty'))
+          : h(Table, { head: [t('skill.head.name'), t('skill.head.source'), t('skill.head.description'), t('skill.head.state'), t('skill.head.actions')] },
+            skills.map((skill) => h('tr', { key: skill.id },
+              h('td', { style: S.td }, h('code', null, skill.name)),
+              h('td', { style: S.td }, t(`skill.source.${skill.source ?? 'local'}`)),
+              h('td', { style: S.td }, skill.description),
+              h('td', { style: S.td }, skill.enabled ? '✓' : '—'),
+              h('td', { style: S.tdAction },
+                h('div', { style: { display: 'flex', gap: '4px', justifyContent: 'flex-end' } },
+                  h('button', {
+                    style: S.iconBtn(),
+                    title: skill.enabled ? t('skill.disable') : t('skill.enable'),
+                    'aria-label': skill.enabled ? t('skill.disable') : t('skill.enable'),
+                    onClick: () => toggle(skill),
+                    disabled: busy === skill.id,
+                  }, skill.enabled ? '⏸' : '▶'),
+                  skill.source === 'local' && skill.path
+                    ? h('button', {
+                      style: S.iconBtn('danger'),
+                      title: t('skill.remove'),
+                      'aria-label': t('skill.remove'),
+                      onClick: () => remove(skill),
+                      disabled: busy === skill.id,
+                    }, '✕')
+                    : null))))),
         h('p', { style: S.hint }, t('skill.restart')))
     }
 

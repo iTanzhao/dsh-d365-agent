@@ -9,7 +9,7 @@
 import { DvError } from '../lib/errors.js'
 import { assertEntityName, assertRecordKey, json, table } from '../lib/format.js'
 import { textOut } from '../lib/tool-runtime.js'
-import { resolveEntitySet } from '../lib/entity-set.js'
+import { resolveEntityInfo, resolveEntitySet } from '../lib/entity-set.js'
 
 const ACTIONS = ['count', 'group', 'sample', 'query', 'fetchxml']
 
@@ -32,22 +32,17 @@ const FILE_COLUMNS = new Set(['documentbody', 'entityimage', 'sharepointdocument
  * logical name that attribute metadata is addressed by.
  */
 async function logicalNameFor(runtime, key, env, entity, signal) {
-  const name = String(entity).replace(/'/g, "''")
-  const response = await runtime.gateway.request(key, env, {
-    path: 'EntityDefinitions',
-    query: { $select: 'LogicalName', $filter: `LogicalName eq '${name}' or EntitySetName eq '${name}'`, $top: '1' },
-    capability: 'metadata.read',
-    signal,
-    tool: 'dv_query',
-  })
-  const logical = response.data?.value?.[0]?.LogicalName
-  if (!logical) {
+  // Shared, cached resolution: it addresses the table by key instead of
+  // filtering EntityDefinitions, which some deployments reject.
+  try {
+    const info = await resolveEntityInfo(runtime, key, env, entity, { signal, tool: 'dv_query' })
+    return info.logical
+  } catch {
     throw new DvError(`没找到表：${entity}`, {
       code: 'entity-not-found',
       hint: '用逻辑名（account）或集合名（accounts）；先用 dv_metadata_read entities 确认。',
     })
   }
-  return logical
 }
 
 async function verifyColumns(runtime, key, env, entity, select, signal) {

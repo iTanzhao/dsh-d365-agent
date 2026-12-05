@@ -2,6 +2,13 @@
 
 # Changelog
 
+## 0.4.6 (alpha) — 2026-12-04
+
+- **One plan for records and relationships.** `dv_write action=plan-batch` now accepts `links` ([{action, id, relationship, targetEntity, targetId, entity?}], up to 1000) next to `records`; they execute in the same confirmed plan and the same atomic claim. Security relationships keep requiring `security.write`.
+- **Skill actions are icons.** The skills table uses compact enable/disable and remove buttons with titles, so the local-file picker sits at the top of the page.
+- **Metadata lookup by key first.** `EntityDefinitions(LogicalName='x')` is tried before the `$filter` form, with singular fallbacks for collection names (`accounts` → `account`), so deployments that reject `$filter` on metadata still resolve.
+- **Bilingual guide: write a skill from a real delivery.** `docs/writing-skills-by-interview.md` / `.zh-CN.md` describe probing the real environment, asking in rounds, and turning each answer into a checkable rule, with a copy-paste prompt.
+
 ## 0.4.5 (alpha) — 2026-12-04
 
 ### Hardening from a code review

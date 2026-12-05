@@ -94,7 +94,7 @@ export function register(ctx, runtime) {
     name: 'dv_write',
     description:
       'Change business records: create one record, update one record, upsert by key, associate/disassociate a '
-      + 'relationship link, or plan a batch of up to 1000 records then execute it after confirmation. '
+      + 'relationship link, or plan a batch of up to 1000 records and/or 1000 relationship links then execute it after confirmation. '
       + 'Every write is confirmed first and needs `data.write` for that environment; '
       + 'resolving the entity set also reads `metadata.read`. '
       + 'No bulk delete and no delete by filter — that is dv_delete with explicit ids.',
@@ -122,6 +122,25 @@ export function register(ctx, runtime) {
             required: ['values'],
           },
           description: 'For plan-batch: [{ id?, values }] with at most 1000 entries.',
+        },
+        links: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              action: { type: 'string', enum: ['associate', 'disassociate'] },
+              entity: { type: 'string' },
+              id: { type: 'string' },
+              relationship: { type: 'string' },
+              targetEntity: { type: 'string' },
+              targetId: { type: 'string' },
+            },
+            required: ['action', 'id', 'relationship', 'targetEntity', 'targetId'],
+          },
+          description:
+            'For plan-batch: relationship changes ([{action, id, relationship, targetEntity, targetId, entity?}]) '
+            + 'executed in the same confirmed plan as records; at most 1000 entries.',
         },
         planId: { type: 'string', description: 'For execute: id returned by plan-batch.' },
         onError: { type: 'string', enum: ['abort', 'continue'], description: 'Batch behavior on failure.' },
@@ -295,32 +314,72 @@ export function register(ctx, runtime) {
       }
 
       if (args.action === 'plan-batch') {
-        if (!Array.isArray(args.records) || args.records.length === 0) {
-          throw new DvError('plan-batch 需要 records 数组。', { code: 'bad-args', hint: '最多 1000 条。' })
+        const rawRecords = args.records ?? []
+        const rawLinks = args.links ?? []
+        if (!Array.isArray(rawRecords) || !Array.isArray(rawLinks)) {
+          throw new DvError('plan-batch 的 records / links 必须是数组。', { code: 'bad-args' })
         }
-        if (args.records.length > MAX_BATCH) {
-          throw new DvError(`批量上限 ${MAX_BATCH} 条，收到 ${args.records.length} 条。`, {
+        if (rawRecords.length + rawLinks.length === 0) {
+          throw new DvError('plan-batch 需要 records 或 links。', {
+            code: 'bad-args',
+            hint: '最多 1000 条记录 + 1000 条关系，放在同一个计划里一次确认。',
+          })
+        }
+        if (rawRecords.length > MAX_BATCH) {
+          throw new DvError(`批量上限 ${MAX_BATCH} 条，收到 ${rawRecords.length} 条。`, {
             code: 'batch-too-large',
             hint: '拆分批次，或改用数据迁移流程（dv_import / 数据导入）。',
           })
         }
-        await preflight(runtime, key)
-        const records = args.records.map((record, index) => ({
+        if (rawLinks.length > MAX_BATCH) {
+          throw new DvError(`关系变更上限 ${MAX_BATCH} 条，收到 ${rawLinks.length} 条。`, {
+            code: 'batch-too-large',
+            hint: '拆分批次再执行。',
+          })
+        }
+        const config = await preflight(runtime, key)
+        const records = rawRecords.map((record, index) => ({
           index,
           ...(record.id ? { id: assertRecordKey(record.id) } : {}),
           values: assertValues(record.values),
         }))
+        const links = rawLinks.map((link, index) => {
+          if (link?.action !== 'associate' && link?.action !== 'disassociate') {
+            throw new DvError(`links[${index}].action 必须是 associate 或 disassociate。`, { code: 'bad-args' })
+          }
+          if (!link.relationship || !link.targetEntity || !link.targetId) {
+            throw new DvError(`links[${index}] 需要 relationship / targetEntity / targetId。`, { code: 'bad-args' })
+          }
+          // A relationship that *is* security administration needs the wider
+          // class, exactly like the single-link action checks it.
+          const sensitive = capabilityForRelationship(link.relationship)
+          if (sensitive) assertCapability(config.policy, key, sensitive)
+          return {
+            index,
+            action: link.action,
+            entity: link.entity ? assertEntityName(link.entity) : args.entity,
+            id: assertRecordKey(link.id),
+            relationship: String(link.relationship),
+            targetEntity: assertEntityName(link.targetEntity),
+            targetId: assertRecordKey(link.targetId),
+          }
+        })
         const plan = await createPlan(runtime, {
           kind: 'batch-write',
           envKey: key,
           envUrl: env.url,
-          payload: { set, entity: args.entity, records },
+          payload: { set, entity: args.entity, records, links },
         })
-        return textOut([
-          `计划 ${plan.id}：${records.length} 条记录写入 ${key}（${set}）。`,
-          `创建 ${records.filter((record) => !record.id).length} 条，更新 ${records.filter((record) => record.id).length} 条。`,
-          '尚未写入。用户确认后用 dv_write action=execute、planId 执行（10 分钟内有效）。',
-        ].join('\n'))
+        const lines = [`计划 ${plan.id}：写入 ${key}（${set}）。`]
+        if (records.length) {
+          lines.push(`记录：新建 ${records.filter((record) => !record.id).length} 条，更新 ${records.filter((record) => record.id).length} 条。`)
+        }
+        if (links.length) {
+          lines.push(`关系：建立 ${links.filter((link) => link.action === 'associate').length} 条，解除 ${links.filter((link) => link.action === 'disassociate').length} 条。`)
+        }
+        lines.push('记录与关系在同一个计划里：确认一次，一起执行。')
+        lines.push('尚未写入。用户确认后用 dv_write action=execute、planId 执行（10 分钟内有效）。')
+        return textOut(lines.join('\n'))
       }
 
       if (args.action === 'execute') {
@@ -332,23 +391,39 @@ export function register(ctx, runtime) {
         assertPlanUsable(plan, { envKey: key, envUrl: env.url })
         await preflight(runtime, key)
         const records = plan.payload.records ?? []
+        const links = plan.payload.links ?? []
+        if (records.length === 0 && links.length === 0) {
+          throw new DvError(`计划 ${plan.id} 没有可执行的记录或关系。`, { code: 'plan-empty' })
+        }
         const creates = records.filter((record) => !record.id).length
         const updates = records.length - creates
-        const sample = records.slice(0, 3).map(summarizeRecord).join('\n')
+        const associates = links.filter((link) => link.action === 'associate').length
+        const disassociations = links.length - associates
         const onError = args.onError === 'continue' ? 'continue' : 'abort'
         const detail = [
           `计划：${plan.id}（载荷摘要 ${plan.hash.slice(0, 12)}）`,
           `环境：${key}（${env.url}）`,
           `目标：${plan.payload.set}`,
-          `创建 ${creates} 条，更新 ${updates} 条。`,
+          ...(records.length ? [`记录：新建 ${creates} 条，更新 ${updates} 条。`] : []),
+          ...(links.length ? [`关系：建立 ${associates} 条，解除 ${disassociations} 条。`] : []),
           `失败策略: ${onError === 'abort' ? '遇到失败立即停止' : '继续并记录失败'}。`,
           '',
-          '示例（前 3 条，完整载荷可用设置页「待执行计划 → 查看」逐条核对）:',
-          sample,
+          ...(records.length
+            ? ['记录样例（前 3 条，完整载荷可用设置页「待执行计划 → 查看」逐条核对）:', records.slice(0, 3).map(summarizeRecord).join('\n')]
+            : []),
+          ...(links.length
+            ? ['关系样例（前 3 条）:', links.slice(0, 3).map((link) => `${link.action} ${link.entity}(${link.id}) ↔ ${link.targetEntity}(${link.targetId}) via ${link.relationship}`).join('\n')]
+            : []),
+          '',
+          '记录与关系在同一个计划里，确认后一起执行。',
         ]
+        const scope = [
+          records.length ? `写入 ${records.length} 条记录` : '',
+          links.length ? `变更 ${links.length} 条关系` : '',
+        ].filter(Boolean).join('、')
         const confirmed = await runtime.confirm(ctx, exec, {
           header: `执行批量写入 ${plan.id}`,
-          question: `向 ${key}（${env.url}）的 ${plan.payload.set} 写入 ${records.length} 条记录？`,
+          question: `向 ${key}（${env.url}）的 ${plan.payload.set} ${scope}？`,
           detail: detail.join('\n'),
           exec,
         })
@@ -360,49 +435,109 @@ export function register(ctx, runtime) {
         const claimed = await claimPlan(runtime, plan.id, { envKey: key, envUrl: env.url, kind: 'batch-write' })
         const outcomes = []
         try {
-          const records = claimed.payload.records ?? []
-          const primaryId = await resolvePrimaryId(runtime, key, env, claimed.payload.set, { signal, tool: 'dv_write' })
-          const operations = records.map((record) => ({
-            method: record.id ? 'PATCH' : 'POST',
-            path: record.id ? `${claimed.payload.set}(${record.id})` : claimed.payload.set,
-            body: record.values,
-            headers: record.id ? { 'If-Match': '*' } : { Prefer: 'return=representation' },
-            capability: 'data.write',
-            record,
-          }))
-          const results = await runtime.gateway.batch(key, env, operations, {
-            capability: 'data.write',
-            signal,
-            tool: 'dv_write',
-            planId: claimed.id,
-            chunkSize: runtime.inline.batchChunkSize ?? 50,
-            onError,
-          })
-          for (let index = 0; index < records.length; index++) {
-            const record = records[index]
-            const result = results[index]
-            if (!result) {
-              // The batch stopped before this chunk (onError=abort) or the
-              // response could not be mapped. Either way we do not know whether
-              // the row was written — report unknown, not "skipped".
+          if (records.length) {
+            const claimedRecords = claimed.payload.records ?? []
+            const primaryId = creates > 0
+              ? await resolvePrimaryId(runtime, key, env, claimed.payload.set, { signal, tool: 'dv_write' })
+              : null
+            const operations = claimedRecords.map((record) => ({
+              method: record.id ? 'PATCH' : 'POST',
+              path: record.id ? `${claimed.payload.set}(${record.id})` : claimed.payload.set,
+              body: record.values,
+              headers: record.id ? { 'If-Match': '*' } : { Prefer: 'return=representation' },
+              capability: 'data.write',
+              record,
+            }))
+            const results = await runtime.gateway.batch(key, env, operations, {
+              capability: 'data.write',
+              signal,
+              tool: 'dv_write',
+              planId: claimed.id,
+              chunkSize: runtime.inline.batchChunkSize ?? 50,
+              onError,
+            })
+            for (let index = 0; index < claimedRecords.length; index++) {
+              const record = claimedRecords[index]
+              const result = results[index]
+              if (!result) {
+                // The batch stopped before this chunk (onError=abort) or the
+                // response could not be mapped. Either way we do not know whether
+                // the row was written — report unknown, not "skipped".
+                outcomes.push({
+                  index: record.index,
+                  action: record.id ? 'update' : 'create',
+                  status: 'unknown',
+                  error: '未收到该条的结果（前面的块失败或响应不完整），请核对后再决定是否重试。',
+                })
+                continue
+              }
+              if (result.ok) {
+                outcomes.push({
+                  index: record.index,
+                  id: record.id ?? result.data?.[primaryId],
+                  action: record.id ? 'update' : 'create',
+                  status: 'ok',
+                })
+              } else {
+                const message = result.data?.error?.message ?? (result.text ? String(result.text).slice(0, 200) : `HTTP ${result.status}`)
+                outcomes.push({ index: record.index, action: record.id ? 'update' : 'create', status: 'failed', error: message })
+              }
+            }
+          }
+          // Relationship changes run one by one through the normal gateway so a
+          // single bad link reports its own error instead of poisoning a batch.
+          let aborted = false
+          for (let position = 0; position < links.length; position++) {
+            const link = links[position]
+            const outcomeIndex = records.length + position
+            if (aborted) {
               outcomes.push({
-                index: record.index,
-                action: record.id ? 'update' : 'create',
+                index: outcomeIndex,
+                action: link.action,
+                id: link.id,
                 status: 'unknown',
-                error: '未收到该条的结果（前面的块失败或响应不完整），请核对后再决定是否重试。',
+                error: '前面的变更已失败并中止，本条未执行。',
               })
               continue
             }
-            if (result.ok) {
+            try {
+              const sourceSet = link.entity === claimed.payload.entity
+                ? claimed.payload.set
+                : await resolveEntitySet(runtime, key, env, link.entity, { signal, tool: 'dv_write' })
+              const targetSet = await resolveEntitySet(runtime, key, env, link.targetEntity, { signal, tool: 'dv_write' })
+              const linkHref = `${String(env.url).replace(/\/+$/, '')}/api/data/v9.2/${targetSet}(${link.targetId})`
+              const path = `${sourceSet}(${link.id})/${link.relationship}/$ref`
+              if (link.action === 'associate') {
+                await runtime.gateway.request(key, env, {
+                  method: 'POST',
+                  path,
+                  body: { '@odata.id': linkHref },
+                  capability: 'data.write',
+                  signal,
+                  tool: 'dv_write',
+                  planId: claimed.id,
+                })
+              } else {
+                await runtime.gateway.request(key, env, {
+                  method: 'DELETE',
+                  path,
+                  query: { $id: linkHref },
+                  capability: 'data.write',
+                  signal,
+                  tool: 'dv_write',
+                  planId: claimed.id,
+                })
+              }
+              outcomes.push({ index: outcomeIndex, action: link.action, id: link.id, status: 'ok' })
+            } catch (error) {
               outcomes.push({
-                index: record.index,
-                id: record.id ?? result.data?.[primaryId],
-                action: record.id ? 'update' : 'create',
-                status: 'ok',
+                index: outcomeIndex,
+                action: link.action,
+                id: link.id,
+                status: 'failed',
+                error: error?.message ?? String(error),
               })
-            } else {
-              const message = result.data?.error?.message ?? (result.text ? String(result.text).slice(0, 200) : `HTTP ${result.status}`)
-              outcomes.push({ index: record.index, action: record.id ? 'update' : 'create', status: 'failed', error: message })
+              if (onError === 'abort') aborted = true
             }
           }
         } catch (error) {
