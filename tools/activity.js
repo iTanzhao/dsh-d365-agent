@@ -6,6 +6,7 @@
  * the key as an undeclared property. Completion is a statecode/statuscode PATCH
  * — Dataverse has no "complete activity" message.
  */
+import { resolveEntitySet } from '../lib/entity-set.js'
 import { DvError } from '../lib/errors.js'
 import { assertEntityName, assertRecordKey, json, table } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
@@ -13,12 +14,7 @@ import { textOut } from '../lib/tool-runtime.js'
 
 const ACTIONS = ['list', 'create', 'complete']
 const TYPES = { task: 'tasks', phonecall: 'phonecalls', appointment: 'appointments', email: 'emails' }
-const COMPLETE_STATUS = { task: 5, phonecall: 4, appointment: 4 }
-
-function collectionOf(entity) {
-  const name = assertEntityName(entity)
-  return /s$/i.test(name) ? name : `${name}s`
-}
+const COMPLETE_STATUS = { task: 5, phonecall: 4, appointment: 4, email: 3 }
 
 export function register(ctx, runtime) {
   return ctx.tools.register({
@@ -103,8 +99,8 @@ export function register(ctx, runtime) {
         }
         if (args.description) body.description = String(args.description)
         if (args.entity && args.id) {
-          const target = collectionOf(args.entity)
-          body[`regardingobjectid_${assertEntityName(args.entity)}@odata.bind`] = `/${target}(${assertRecordKey(args.id)})`
+          const target = await resolveEntitySet(runtime, key, env, args.entity, { signal, tool: 'dv_activity' })
+          body[`regardingobjectid_${assertEntityName(args.entity).toLowerCase()}@odata.bind`] = `/${target}(${assertRecordKey(args.id)})`
         }
         if (args.type === 'appointment') {
           if (!args.start || !args.end) {

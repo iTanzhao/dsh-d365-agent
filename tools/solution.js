@@ -8,7 +8,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DvError } from '../lib/errors.js'
-import { json, table } from '../lib/format.js'
+import { assertEntityName, json, table } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
 import { cancelPlan, claimPlan, createPlan, finishPlan, listPlans, loadPlan } from '../lib/plans.js'
 import { textOut } from '../lib/tool-runtime.js'
@@ -101,7 +101,7 @@ export function register(ctx, runtime) {
         const solution = String(args.solution ?? '').trim()
         if (!solution) throw new DvError('需要 solution。', { code: 'bad-args' })
         const response = await runtime.gateway.request(key, env, {
-          path: `solutions(uniquename='${escape(solution)}')`,
+          path: `solutions(uniquename='${encodeURIComponent(escape(solution))}')`,
           query: { $select: 'uniquename,friendlyname,version,ismanaged,description,publisherid', $expand: 'publisherid($select=uniquename,friendlyname)' },
           capability: 'metadata.read',
           signal,
@@ -189,7 +189,7 @@ export function register(ctx, runtime) {
         if (args.version) body.version = args.version
         await runtime.gateway.request(key, env, {
           method: 'PATCH',
-          path: `solutions(uniquename='${escape(solution)}')`,
+          path: `solutions(uniquename='${encodeURIComponent(escape(solution))}')`,
           body,
           capability: 'solution.write',
           signal,
@@ -256,9 +256,10 @@ export function register(ctx, runtime) {
           exec,
         })
         if (!confirmed) return textOut('已取消。')
+        const entities = (args.entities ?? []).map((e) => assertEntityName(e))
         const parameterXml = args.publishAll
           ? '<importexportxml><entities/><nodes/><securityroles/><optionsets/><dashboards/><workflows/></importexportxml>'
-          : `<importexportxml>${(args.entities ?? []).map((entity) => `<entities><entity>${entity}</entity></entities>`).join('')}</importexportxml>`
+          : `<importexportxml>${entities.map((entity) => `<entities><entity>${entity}</entity></entities>`).join('')}</importexportxml>`
         await runtime.gateway.request(key, env, {
           method: 'POST',
           path: args.publishAll ? 'PublishAllXml' : 'PublishXml',

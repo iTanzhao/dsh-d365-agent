@@ -249,14 +249,11 @@ async function executePlan({ runtime, key, env, args, exec, ctx }) {
     exec,
   })
   if (!confirmed) return textOut(`已取消，计划 ${plan.id} 仍然可用（10 分钟内有效）。`)
-  if (count === 0) {
-    await finishPlan(runtime, plan, 'executed', { deleted: 0 })
-    return textOut('批准时复算匹配 0 条，没有记录需要删除。')
-  }
 
   // Approval happened; now re-read + re-validate + claim atomically. The plan
   // may have been cancelled, expired, or claimed by another run while the card
-  // was open.
+  // was open. Claiming before the zero check keeps a concurrent cancel from
+  // being overwritten by "executed".
   const claimed = await claimPlan(runtime, plan.id, { envKey: key, envUrl: env.url, kind: 'delete-filter' })
   const outcomes = []
   try {
@@ -287,6 +284,8 @@ async function executePlan({ runtime, key, env, args, exec, ctx }) {
         }
         if (result.unknown) {
           outcomes.push({ id, status: 'unknown', error: result.error ?? '响应不完整，结果不可信。' })
+        } else if (result.skipped) {
+          outcomes.push({ id, status: 'skipped', error: result.error ?? '未发送（执行已中止）。' })
         } else if (result.ok) {
           outcomes.push({ id, status: 'deleted' })
         } else {
@@ -296,6 +295,9 @@ async function executePlan({ runtime, key, env, args, exec, ctx }) {
       }
     }
   } catch (error) {
+    // The guard already recorded `aborted`; do not overwrite it with "unknown"
+    // (nothing was deleted, so "may be half-changed" would be a lie).
+    if (error?.code === 'too-many-matches') throw error
     // Some rows may already be gone: record "unknown", never leave the plan
     // looking runnable, so a retry cannot delete twice.
     await finishPlan(runtime, claimed, 'unknown', {
@@ -308,11 +310,14 @@ async function executePlan({ runtime, key, env, args, exec, ctx }) {
 
   const deleted = outcomes.filter((item) => item.status === 'deleted').length
   const unknown = outcomes.filter((item) => item.status === 'unknown').length
-  const failed = outcomes.length - deleted - unknown
+  const skipped = outcomes.filter((item) => item.status === 'skipped').length
+  const failed = outcomes.length - deleted - unknown - skipped
   // A result we never saw is not a failure we can retry safely: leave the plan
-  // in `unknown` so it is not silently re-runnable.
-  await finishPlan(runtime, claimed, unknown > 0 ? 'unknown' : 'executed', { deleted, failed, unknown, filter })
-  const lines = [`删除完成（计划 ${claimed.id}）：成功 ${deleted}，失败 ${failed}${unknown ? `，结果未知 ${unknown}` : ''}。`, `筛选：${filter}`]
+  // in `unknown` so it is not silently re-runnable. A clear failure is
+  // `partial`, never a clean `executed`.
+  const status = unknown > 0 ? 'unknown' : failed > 0 ? 'partial' : 'executed'
+  await finishPlan(runtime, claimed, status, { deleted, failed, unknown, skipped, filter })
+  const lines = [`删除完成（计划 ${claimed.id}）：成功 ${deleted}，失败 ${failed}${unknown ? `，结果未知 ${unknown}` : ''}${skipped ? `，未发送 ${skipped}` : ''}。`, `筛选：${filter}`]
   if (failed) lines.push(table(outcomes.filter((item) => item.status === 'failed'), [
     { key: 'id', label: 'id' },
     { key: 'error', label: '错误' },

@@ -17,9 +17,9 @@
  * gateway is asked for raw bodies and `binary` responses rather than JSON.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { extname, join, resolve } from 'node:path'
+import { basename, extname, join, resolve } from 'node:path'
 import { DvError } from '../lib/errors.js'
-import { assertEntityName, assertRecordKey, json, table } from '../lib/format.js'
+import { assertEntityName, assertIdentifier, assertRecordKey, json, table } from '../lib/format.js'
 import { textOut } from '../lib/tool-runtime.js'
 
 const ACTIONS = ['list', 'download', 'upload', 'delete']
@@ -234,7 +234,7 @@ export function register(ctx, runtime) {
           })
           bytes = Buffer.from(String(response.text ?? ''), 'base64')
         } else {
-          const column = String(args.column)
+          const column = assertIdentifier(args.column, 'column')
           const response = await runtime.gateway.request(key, env, {
             path: `${set}(${recordId})/${column}/$value`,
             capability: 'data.read',
@@ -263,10 +263,11 @@ export function register(ctx, runtime) {
         if (!Buffer.isBuffer(bytes) || bytes.length === 0) {
           throw new DvError('下载结果为空。', { code: 'empty', hint: '该附件/文件列当前没有内容。' })
         }
-        const target = resolve(args.saveTo ?? join('attachments', fileName))
+        const safeRemoteName = basename(String(fileName ?? 'download.bin').replace(/[\\/]/g, '_')) || 'download.bin'
+        const target = resolve(args.saveTo ?? join('attachments', safeRemoteName))
         await mkdir(resolve(target, '..'), { recursive: true })
         await writeFile(target, bytes)
-        return textOut(`已下载 ${fileName}（${bytes.length} 字节）到 ${target}`)
+        return textOut(`已下载 ${safeRemoteName}（${bytes.length} 字节）到 ${target}`)
       }
 
       if (args.action === 'upload') {
@@ -295,9 +296,10 @@ export function register(ctx, runtime) {
         if (!confirmed) return textOut('已取消，未写入任何内容。')
 
         if (isColumn) {
+          const column = assertIdentifier(args.column, 'column')
           await runtime.gateway.request(key, env, {
             method: 'PATCH',
-            path: `${set}(${recordId})/${args.column}`,
+            path: `${set}(${recordId})/${column}`,
             query: { 'x-ms-file-name': fileName },
             rawBody: bytes,
             headers: { 'Content-Type': 'application/octet-stream', 'If-None-Match': 'null' },
@@ -330,10 +332,11 @@ export function register(ctx, runtime) {
         if (!args.annotationId && !args.column) {
           throw new DvError('delete 需要 annotationId 或 column。', { code: 'bad-args' })
         }
-        const target = args.annotationId ? `annotations(${assertRecordKey(args.annotationId)})` : `${set}(${recordId})/${args.column}`
+        const column = args.column ? assertIdentifier(args.column, 'column') : undefined
+        const target = args.annotationId ? `annotations(${assertRecordKey(args.annotationId)})` : `${set}(${recordId})/${column}`
         const confirmed = await runtime.confirm(ctx, exec, {
           header: '删除附件',
-          question: args.annotationId ? '删除这条备注附件？' : `清空 ${set}(${recordId}).${args.column} 的文件内容？`,
+          question: args.annotationId ? '删除这条备注附件？' : `清空 ${set}(${recordId}).${column} 的文件内容？`,
           detail: [
             `环境：${key}（${env.url}）`,
             args.annotationId ? '备注记录会被删除。' : '文件列内容会被清空（列与记录保留）。',

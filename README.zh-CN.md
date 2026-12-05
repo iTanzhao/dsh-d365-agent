@@ -48,7 +48,7 @@ dv_env action=set-permission environment=dev capability=data.write enabled=true
 - 默认开启：`data.read`、`metadata.read`、`ops.read`。
 - 默认关闭：所有写类——`data.write`、`data.delete`、`data.access`、`metadata.write`、`webresource.write`、`solution.write`、`security.write`、`message.invoke`、`workflow.write`、`plugin.write`、`ops.write`、`data.migrate`；另外 `role.admin`（查看角色成员与权限明细）也默认关闭，`dv_security` 的读取要先开它。
 - 安全配置是单独的闸门：对 `systemusers`、`roles`、`fieldpermissions`、`teams`、`businessunits`、`fieldsecurityprofiles` 的写入即使看起来只是 POST/PATCH，也必须 `security.write`；网关按路径再校验一次，绕过工具层也拦得住。
-- 密钥写入 `secrets.json`（权限 0600），`config.json` 只引用；环境变量 `D365_<ENV>_<KIND>` 优先（适合 CI）。
+- 密钥写入 `secrets.json`（权限 0600），`config.json` 只引用。解析顺序：`config.json` 内联值 → 已保存的密钥 → `clientSecretEnv` 指向的变量 → `D365_<ENV>_<KIND>` → `D365_<KIND>`。因此已保存的密钥优先于 CI 变量：CI 环境请在页面上清掉密钥（或不填），环境变量才会生效。
 - 认证：应用用户 + 客户端密钥（client credentials）。本版不支持委托登录或 OBO。
 
 ## 一次调用怎么走

@@ -44,41 +44,43 @@ export function register(ctx, runtime) {
       })
       const userId = who.data?.UserId
       const orgId = who.data?.OrganizationId
-      const settled = await Promise.allSettled([
-        runtime.gateway.request(key, env, {
-          path: `systemusers(${userId})`,
-          query: { $select: 'fullname,domainname,isdisabled,applicationid' },
-          capability: 'data.read',
-          signal: exec?.signal,
-          tool: 'dv_whoami',
-        }),
-        runtime.gateway.request(key, env, {
-          path: `systemusers(${userId})/systemuserroles_association`,
-          query: { $select: 'name' },
-          capability: 'data.read',
-          signal: exec?.signal,
-          tool: 'dv_whoami',
-        }),
-        // No $select: organization columns differ per deployment and naming a
-        // missing one fails the query (0x80060888). Version comes from
-        // RetrieveVersion, not from the organization row.
-        runtime.gateway.request(key, env, {
-          path: 'organizations',
-          query: { $top: 1 },
-          capability: 'data.read',
-          signal: exec?.signal,
-          tool: 'dv_whoami',
-        }),
+      const [settled, version] = await Promise.all([
+        Promise.allSettled([
+          runtime.gateway.request(key, env, {
+            path: `systemusers(${userId})`,
+            query: { $select: 'fullname,domainname,isdisabled,applicationid' },
+            capability: 'data.read',
+            signal: exec?.signal,
+            tool: 'dv_whoami',
+          }),
+          runtime.gateway.request(key, env, {
+            path: `systemusers(${userId})/systemuserroles_association`,
+            query: { $select: 'name' },
+            capability: 'data.read',
+            signal: exec?.signal,
+            tool: 'dv_whoami',
+          }),
+          // No $select: organization columns differ per deployment and naming a
+          // missing one fails the query (0x80060888). Version comes from
+          // RetrieveVersion, not from the organization row.
+          runtime.gateway.request(key, env, {
+            path: 'organizations',
+            query: { $top: 1 },
+            capability: 'data.read',
+            signal: exec?.signal,
+            tool: 'dv_whoami',
+          }),
+        ]),
+        runtime.gateway
+          .request(key, env, {
+            path: 'RetrieveVersion',
+            capability: 'data.read',
+            signal: exec?.signal,
+            tool: 'dv_whoami',
+          })
+          .then((result) => result.data?.Version)
+          .catch(() => undefined),
       ])
-      const version = await runtime.gateway
-        .request(key, env, {
-          path: 'RetrieveVersion',
-          capability: 'data.read',
-          signal: exec?.signal,
-          tool: 'dv_whoami',
-        })
-        .then((result) => result.data?.Version)
-        .catch(() => undefined)
       const value = (result) => (result.status === 'fulfilled' ? result.value.data : undefined)
       const user = value(settled[0])
       const roles = value(settled[1])
@@ -108,7 +110,6 @@ export function register(ctx, runtime) {
         user?.applicationid
           ? '\n身份是应用用户：所有写操作在 Dataverse 审计里都记为这个应用，不区分具体操作人。'
           : '',
-        `\n原始 WhoAmI: ${json(who.data)}`,
       ].filter(Boolean).join('\n'))
     },
   })

@@ -136,6 +136,11 @@ export function register(ctx, runtime) {
           const response = await runtime.gateway.request(key, env, {
             method: 'GET',
             path: `workflows(${args.id})`,
+            query: {
+              $select: args.raw
+                ? `${SHOW_SELECT},xaml,clientdata,definition,description`
+                : SHOW_SELECT,
+            },
             capability: 'data.read',
             signal,
             tool,
@@ -147,7 +152,9 @@ export function register(ctx, runtime) {
             path: 'workflows',
             query: {
               $filter: `name eq '${esc(args.name)}'`,
-              $select: 'workflowid,name,category,type,statecode,primaryentity,mode,scope,ondemand,triggeroncreate,triggeronupdateattributelist,triggerondelete,modifiedon',
+              $select: args.raw
+                ? `${SHOW_SELECT},xaml,clientdata,definition,description`
+                : SHOW_SELECT,
               $top: 5,
             },
             capability: 'data.read',
@@ -191,15 +198,16 @@ export function register(ctx, runtime) {
           lines.push('', '说明：type=1 是定义行，触发器是否开启记在 type=2 激活副本上；用 dv_workflow list name=<同名> type=2 看运行配置。')
         }
         if (args.raw) {
-          const response = await runtime.gateway.request(key, env, {
-            method: 'GET',
-            path: `workflows(${row.workflowid})`,
-            query: { $select: 'xaml,clientdata,definition,description' },
-            capability: 'data.read',
-            signal,
-            tool,
-          })
-          const full = response?.data ?? {}
+          const full = row.xaml !== undefined || row.clientdata !== undefined || row.definition !== undefined || row.description !== undefined
+            ? row
+            : (await runtime.gateway.request(key, env, {
+              method: 'GET',
+              path: `workflows(${row.workflowid})`,
+              query: { $select: 'xaml,clientdata,definition,description' },
+              capability: 'data.read',
+              signal,
+              tool,
+            }))?.data ?? {}
           if (full.description) lines.push('', `描述：${firstLine(full.description, 200)}`)
           if (full.xaml) lines.push('', `定义（xaml，截断）：`, String(full.xaml).slice(0, 20000))
           if (full.clientdata) lines.push('', `clientdata（截断）：`, String(full.clientdata).slice(0, 12000))

@@ -2,6 +2,40 @@
 
 # Changelog
 
+## 0.6.0 (alpha) — 2026-12-05
+
+### Security hardening (from an independent audit)
+
+- `dv_write` `associate`/`disassociate` validated their `relationship` only for truthiness; a value like
+  `../contacts(<guid>)#` was normalised by the URL parser into a `DELETE` of another record. Relationship names are now
+  validated as OData identifiers, and the gateway refuses any request path containing `..`, `#`, backslashes or
+  percent-encoded separators.
+- `dv_metadata_write` column names (`plan-update-attribute`, `plan-add-options`, `plan-delete-attribute`) are validated
+  the same way before they reach an OData key literal.
+- Deleting an environment now also drops its stored grants; re-creating the key no longer silently restores them.
+- `Test connection` runs the Dataverse URL allow-list, so a hand-edited `config.json` cannot send a token elsewhere.
+- Audit `limit` is clamped to 1–500 instead of returning an empty 200 for negative values.
+
+### Honest plan bookkeeping
+
+- A plan is claimed *before* the zero-match check, so a concurrent cancel is never overwritten by “executed”.
+- `partial` is a first-class plan status: a batch that failed some rows no longer stores `executed`.
+- Rows (and links) that were never dispatched after an abort report `skipped`, not “result unknown”.
+
+### Tamper-evident plans
+
+- The plan hash now covers `expiresAt`, and a plan carrying `finishedAt` is refused even if its status was edited back
+  to `pending`.
+
+### Fixes
+
+- A capability refusal on `metadata-write execute` now happens before the confirmation card instead of after approval.
+- `metadata-write execute` checks the security-entity class of the plan's own table, not the `entity` argument.
+- `assertRecordKey`/`assertEntityName`/`assertIdentifier` throw real `DvError`s, so their hints reach the model.
+- The settings page “Remove skill” deletes uploaded skill files (it previously only edited `config.skills.added`).
+- Missing client labels for plan statuses and `role.admin`; README now documents the actual credential precedence.
+- Batch aborts pad un-sent operations with `skipped` results so callers can report per-row outcomes.
+
 ## 0.5.3 (alpha) — 2026-12-05
 
 ### Plugin icon

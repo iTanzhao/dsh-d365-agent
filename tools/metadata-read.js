@@ -7,7 +7,7 @@
  * into arbitrary URL construction.
  */
 import { DvError } from '../lib/errors.js'
-import { assertEntityName, json, listJson } from '../lib/format.js'
+import { assertEntityName, assertIdentifier, json, listJson } from '../lib/format.js'
 import { textOut } from '../lib/tool-runtime.js'
 
 const RESOURCES = ['entities', 'attributes', 'forms', 'views', 'option_sets', 'relationships', 'keys', 'custom_apis', 'sitemaps']
@@ -167,9 +167,10 @@ export function register(ctx, runtime) {
 
       if (args.resource === 'attributes') {
         if (args.name) {
-          const cast = args.cast ? `/Microsoft.Dynamics.CRM.${args.cast}` : ''
+          const attrName = assertIdentifier(args.name, 'name')
+          const cast = args.cast ? `/Microsoft.Dynamics.CRM.${assertIdentifier(args.cast, 'cast')}` : ''
           const response = await runtime.gateway.request(key, env, {
-            path: `EntityDefinitions(LogicalName='${escape(entity)}')/Attributes(LogicalName='${escape(args.name)}')${cast}`,
+            path: `EntityDefinitions(LogicalName='${escape(entity)}')/Attributes(LogicalName='${escape(attrName)}')${cast}`,
             query: args.cast ? undefined : { $select: 'LogicalName,SchemaName,AttributeType,IsCustomAttribute,RequiredLevel' },
             capability: 'metadata.read',
             signal,

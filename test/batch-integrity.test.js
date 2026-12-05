@@ -65,7 +65,10 @@ test('abort stops after a chunk whose response cannot be mapped', async () => {
 
   // The first broken chunk is reported; abort must prevent the second chunk.
   assert.equal(calls, 1)
-  assert.equal(results.length, 2)
-  assert.ok(results.every((result) => result.unknown === true))
+  // The whole batch is still returned so callers can report per-row outcomes:
+  // the two dispatched rows are `unknown`, the two never-sent rows `skipped`.
+  assert.equal(results.length, 4)
+  assert.ok(results.slice(0, 2).every((result) => result.unknown === true))
+  assert.ok(results.slice(2).every((result) => result.skipped === true))
 })
 

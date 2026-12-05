@@ -117,7 +117,8 @@ function addField(xml, entityAttributes, field, sectionId) {
   if (!classid) {
     throw new DvError(`不支持自动放上表单的字段类型：${attribute.AttributeType}（${field}）。`, { code: 'bad-args', hint: '请人工在 maker 里加，或在表单上找同类型字段后手工复制其 classid。' })
   }
-  const control = `<row><cell><control id="${field}" classid="${classid}" datafieldname="${field}" /></cell></row>`
+  const safeField = escapeXmlAttr(field)
+  const control = `<row><cell><control id="${safeField}" classid="${classid}" datafieldname="${safeField}" /></cell></row>`
   return xml.slice(0, start + '<rows>'.length) + control + xml.slice(start + '<rows>'.length)
 }
 
@@ -157,13 +158,22 @@ function setLabel(xml, field, text) {
   const cellBodyEnd = xml.indexOf('</cell>', cellStart)
   if (cellBodyEnd < 0) throw new DvError('字段所在 cell 结构异常，无法改标签。', { code: 'bad-form' })
   const cellBody = xml.slice(cellOpenEnd + 1, cellBodyEnd)
-  const labelXml = `<labels><label description="${text.replace(/"/g, '&quot;')}" languagecode="1033" /></labels>`
+  const labelXml = `<labels><label description="${escapeXmlAttr(text)}" languagecode="1033" /></labels>`
   const nextBody = /<labels>[\s\S]*?<\/labels>/.test(cellBody)
     ? cellBody.replace(/<labels>[\s\S]*?<\/labels>/, labelXml)
     : labelXml + cellBody
   if (!/\sid="/.test(cellTag)) cellTag = cellTag.replace(/>$/, ` id="{${randomUUID()}}">`)
   if (!/\slabelid="/.test(cellTag)) cellTag = cellTag.replace(/>$/, ` labelid="{${randomUUID()}}">`)
   return xml.slice(0, cellStart) + cellTag + nextBody + xml.slice(cellBodyEnd)
+}
+
+function escapeXmlAttr(text) {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;')
 }
 
 function cellLabel(xml, field) {

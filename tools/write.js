@@ -9,7 +9,7 @@
  */
 import { createHash } from 'node:crypto'
 import { DvError } from '../lib/errors.js'
-import { assertEntityName, assertRecordKey, json, table } from '../lib/format.js'
+import { assertEntityName, assertIdentifier, assertRecordKey, json, table } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
 import { capabilityForRelationship } from '../lib/relationships.js'
 import { capabilityForEntity } from '../lib/security-entities.js'
@@ -272,19 +272,23 @@ export function register(ctx, runtime) {
         if (!args.relationship || !args.targetEntity || !args.targetId) {
           throw new DvError(`${args.action} 需要 relationship / targetEntity / targetId。`, { code: 'bad-args' })
         }
+        // The relationship is a path segment, not free text: without this a
+        // value like `../contacts(<guid>)#` is normalized by `new URL` into a
+        // DELETE of another record, under the `data.write` capability.
+        const relationship = assertIdentifier(args.relationship, '导航属性')
         const recordKey = assertRecordKey(args.id)
         const targetSet = await resolveEntitySet(runtime, key, env, args.targetEntity, { signal, tool: 'dv_write' })
         const targetKey = assertRecordKey(args.targetId)
         const config = await preflight(runtime, key)
         // Some relationships *are* security administration; the class must be
         // `security.write`, not `data.write`, even though the verb is "associate".
-        const sensitive = capabilityForRelationship(args.relationship)
+        const sensitive = capabilityForRelationship(relationship)
         if (sensitive) assertCapability(config.policy, key, sensitive)
         const detail = [
           `环境: ${key}（${env.url}）`,
           `源: ${set}(${recordKey})`,
           `目标: ${targetSet}(${targetKey})`,
-          `导航属性: ${args.relationship}`,
+          `导航属性: ${relationship}`,
         ]
         if (sensitive) {
           detail.push('', '注意：这条关系属于安全配置（角色/团队/字段安全配置文件）。批准后立即改变相关主体的有效权限，影响所有依赖它的用户。')
@@ -295,7 +299,7 @@ export function register(ctx, runtime) {
           header: `${args.action === 'associate' ? '建立' : '解除'}关系`,
           question: `${args.action === 'associate' ? '关联' : '解除关联'} ${set}(${recordKey}) 与 ${targetSet}(${targetKey})？`,
           detail,
-          payload: { action: args.action, set, entity: args.entity, recordKey, targetSet, targetKey, relationship: args.relationship },
+          payload: { action: args.action, set, entity: args.entity, recordKey, targetSet, targetKey, relationship },
           perform: async (frozen) => {
             const link = `${String(env.url).replace(/\/+$/, '')}/api/data/v9.2/${frozen.targetSet}(${frozen.targetKey})`
             if (frozen.action === 'associate') {
@@ -359,17 +363,21 @@ export function register(ctx, runtime) {
           if (!link.relationship || !link.targetEntity || !link.targetId) {
             throw new DvError(`links[${index}] 需要 relationship / targetEntity / targetId。`, { code: 'bad-args' })
           }
-          // A relationship that *is* security administration needs the wider
-          // class, exactly like the single-link action checks it.
+          const linkEntity = link.entity ? assertEntityName(link.entity) : args.entity
+          const linkTargetEntity = assertEntityName(link.targetEntity)
+          // A relationship or target table that *is* security administration
+          // needs the wider class, exactly like the single-link action checks it.
           const sensitive = capabilityForRelationship(link.relationship)
+            ?? capabilityForEntity(linkEntity)
+            ?? capabilityForEntity(linkTargetEntity)
           if (sensitive) assertCapability(config.policy, key, sensitive)
           return {
             index,
             action: link.action,
-            entity: link.entity ? assertEntityName(link.entity) : args.entity,
+            entity: linkEntity,
             id: assertRecordKey(link.id),
-            relationship: String(link.relationship),
-            targetEntity: assertEntityName(link.targetEntity),
+            relationship: assertIdentifier(link.relationship, 'relationship'),
+            targetEntity: linkTargetEntity,
             targetId: assertRecordKey(link.targetId),
           }
         })
@@ -398,7 +406,13 @@ export function register(ctx, runtime) {
           throw new DvError(`计划 ${plan.id} 不是批量写入计划（${plan.kind}）。`, { code: 'plan-kind', hint: '用 dv_write action=plan-batch 生成计划。' })
         }
         assertPlanUsable(plan, { envKey: key, envUrl: env.url })
-        await preflight(runtime, key)
+        const config = await preflight(runtime, key)
+        // The batch writes to the plan's table, not to whatever `entity` the
+        // caller happened to pass alongside the plan id.
+        for (const name of [plan.payload.entity, plan.payload.set]) {
+          const security = capabilityForEntity(name)
+          if (security) assertCapability(config.policy, key, security)
+        }
         const records = plan.payload.records ?? []
         const links = plan.payload.links ?? []
         if (records.length === 0 && links.length === 0) {
@@ -469,13 +483,14 @@ export function register(ctx, runtime) {
               const result = results[index]
               if (!result) {
                 // The batch stopped before this chunk (onError=abort) or the
-                // response could not be mapped. Either way we do not know whether
-                // the row was written — report unknown, not "skipped".
+                // response could not be mapped. A row that was never dispatched
+                // is `skipped`, not "may have been written": claiming unknown
+                // would send people hunting for writes that never happened.
                 outcomes.push({
                   index: record.index,
                   action: record.id ? 'update' : 'create',
-                  status: 'unknown',
-                  error: '未收到该条的结果（前面的块失败或响应不完整），请核对后再决定是否重试。',
+                  status: 'skipped',
+                  error: '未发送（前面的块失败或执行已中止）。',
                 })
                 continue
               }
@@ -485,6 +500,15 @@ export function register(ctx, runtime) {
                   action: record.id ? 'update' : 'create',
                   status: 'unknown',
                   error: result.error ?? '响应不完整，结果不可信。',
+                })
+                continue
+              }
+              if (result.skipped) {
+                outcomes.push({
+                  index: record.index,
+                  action: record.id ? 'update' : 'create',
+                  status: 'skipped',
+                  error: result.error ?? '未发送（执行已中止）。',
                 })
                 continue
               }
@@ -515,8 +539,8 @@ export function register(ctx, runtime) {
                 index: outcomeIndex,
                 action: link.action,
                 id: link.id,
-                status: 'unknown',
-                error: '前面的变更已失败并中止，本条未执行。',
+                status: 'skipped',
+                error: '未发送（前一条变更失败并中止）。',
               })
               continue
             }
@@ -570,9 +594,13 @@ export function register(ctx, runtime) {
         const done = outcomes.filter((item) => item.status === 'ok').length
         const failed = outcomes.filter((item) => item.status === 'failed').length
         const unknown = outcomes.filter((item) => item.status === 'unknown').length
-        const planStatus = unknown > 0 ? 'unknown' : (failed > 0 && onError === 'abort' ? 'failed' : 'executed')
+        const skipped = outcomes.filter((item) => item.status === 'skipped').length
+        const planStatus = unknown > 0
+          ? 'unknown'
+          : failed > 0 && done === 0 && onError === 'abort' ? 'failed'
+            : failed > 0 ? 'partial' : 'executed'
         await finishPlan(runtime, claimed, planStatus, { outcomes })
-        const heading = `批量执行完成：成功 ${done}，失败 ${failed}${unknown ? `，结果未知 ${unknown}` : ''}。`
+        const heading = `批量执行完成：成功 ${done}，失败 ${failed}${unknown ? `，结果未知 ${unknown}` : ''}${skipped ? `，未发送 ${skipped}` : ''}。`
         if ((args.detail ?? 'summary') === 'full') {
           return textOut(`${heading}\n${table(outcomes, [
             { key: 'index', label: '#' },

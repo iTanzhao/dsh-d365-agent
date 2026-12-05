@@ -7,7 +7,7 @@
  * surface changes, so the confirmation card shows exactly what will change.
  */
 import { DvError } from '../lib/errors.js'
-import { assertEntityName, json, table } from '../lib/format.js'
+import { assertEntityName, assertIdentifier, json, table } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
 import { cancelPlan, claimPlan, createPlan, finishPlan, listPlans, loadPlan } from '../lib/plans.js'
 import { clearMetaCache } from '../lib/meta-cache.js'
@@ -234,8 +234,7 @@ export function register(ctx, runtime) {
       if (args.action === 'plan-update-attribute') {
         assertCapability(config.policy, key, 'metadata.write')
         const entity = assertEntityName(args.entity)
-        const attribute = String(args.attribute ?? '').trim()
-        if (!attribute) throw new DvError('需要 attribute。', { code: 'bad-args' })
+        const attribute = assertIdentifier(args.attribute, '列逻辑名').toLowerCase()
         const values = {}
         if (args.displayName) values.displayName = args.displayName
         if (args.description !== undefined) values.description = args.description
@@ -249,9 +248,8 @@ export function register(ctx, runtime) {
       if (args.action === 'plan-add-options') {
         assertCapability(config.policy, key, 'metadata.write')
         const entity = assertEntityName(args.entity)
-        const attribute = String(args.attribute ?? '').trim()
+        const attribute = assertIdentifier(args.attribute, '列逻辑名').toLowerCase()
         const options = parseLabels(args.labels)
-        if (!attribute) throw new DvError('需要 attribute。', { code: 'bad-args' })
         if (options.length === 0) throw new DvError('需要 labels（"123|显示名"）。', { code: 'bad-args' })
         return makePlan([{ op: 'add-options', entity, attribute, options }], `将向选项集 ${entity}.${attribute} 追加 ${options.length} 个值：\n${options.map((item) => `  ${item.Value} = ${item.Label.LocalizedLabels[0].Label}`).join('\n')}\n提示：值一旦写入普通用户无法修改；由全局选项集继承的列需先解除绑定。`)
       }
@@ -346,8 +344,7 @@ export function register(ctx, runtime) {
       if (args.action === 'plan-delete-attribute') {
         assertCapability(config.policy, key, 'metadata.write')
         const entity = assertEntityName(args.entity)
-        const attribute = String(args.attribute ?? '').trim().toLowerCase()
-        if (!attribute) throw new DvError('需要 attribute（要删除的列逻辑名）。', { code: 'bad-args' })
+        const attribute = assertIdentifier(args.attribute, '列逻辑名').toLowerCase()
         return makePlan([{ op: 'delete-attribute', entity, attribute }], `将删除列：${entity}.${attribute}\n风险：列上的数据随列一起删除，恢复只能重建（数据不可逆）；依赖该列的视图/表单/业务规则可能失效。\n发布后立即生效。`)
       }
 
@@ -394,6 +391,9 @@ export function register(ctx, runtime) {
         // sees the new entity in its metadata cache after a publish, which the
         // relationship POST needs. Treat that publish as part of the operation.
         const createsStructure = plan.payload.ops.some((op) => op.op === 'create-entity' || op.op === 'create-relationship')
+        // Check the publish grant *before* the card: asking a person to approve
+        // and then refusing on a missing capability is a dead end.
+        if (args.publish !== false || createsStructure) assertCapability(config.policy, key, 'solution.write')
         const confirmed = await runtime.confirm(ctx, exec, {
           header: '执行元数据变更',
           question: `应用计划 ${plan.id}？`,
@@ -401,7 +401,6 @@ export function register(ctx, runtime) {
           exec,
         })
         if (!confirmed) return textOut('已取消，未修改任何元数据。')
-        if (args.publish !== false || createsStructure) assertCapability(config.policy, key, 'solution.write')
         // Claim after approval: the plan may have expired, been cancelled, or
         // been taken by another run while the card was open.
         const claimed = await claimPlan(runtime, plan.id, { envKey: key, envUrl: env.url, kind: 'metadata' })
@@ -522,7 +521,7 @@ async function applyOp(runtime, ctx, key, env, op, signal, planId) {
     const body = { '@odata.type': `Microsoft.Dynamics.CRM.${spec.odata}` }
     if (op.values.displayName) body.DisplayName = label(op.values.displayName)
     if (op.values.description !== undefined) body.Description = label(op.values.description)
-    if (op.values.requiredLevel) body.RequiredLevel = op.values.requiredLevel
+    if (op.values.requiredLevel) body.RequiredLevel = { Value: op.values.requiredLevel }
     if (op.values.maxLength !== undefined) body.MaxLength = op.values.maxLength
     if (op.values.precision !== undefined) body.Precision = op.values.precision
     await gateway.request(key, env, {
@@ -537,8 +536,20 @@ async function applyOp(runtime, ctx, key, env, op, signal, planId) {
     return
   }
   if (op.op === 'add-options') {
+    const meta = await gateway.request(key, env, {
+      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')/Attributes(LogicalName='${escape(op.attribute)}')`,
+      query: { $select: 'LogicalName,AttributeType' },
+      capability: 'metadata.read',
+      signal,
+      tool: 'dv_metadata_write',
+    })
+    const attrType = String(meta.data?.AttributeType ?? 'Picklist')
+    const castType = attrType === 'MultiSelectPicklist' ? 'MultiSelectPicklistAttributeMetadata'
+      : attrType === 'Status' ? 'StatusAttributeMetadata'
+        : attrType === 'State' ? 'StateAttributeMetadata'
+          : 'PicklistAttributeMetadata'
     const current = await gateway.request(key, env, {
-      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')/Attributes(LogicalName='${escape(op.attribute)}')/Microsoft.Dynamics.CRM.PicklistAttributeMetadata`,
+      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')/Attributes(LogicalName='${escape(op.attribute)}')/Microsoft.Dynamics.CRM.${castType}`,
       query: { $select: 'LogicalName,OptionSet' },
       capability: 'metadata.read',
       signal,
@@ -553,7 +564,7 @@ async function applyOp(runtime, ctx, key, env, op, signal, planId) {
       method: 'PATCH',
       path: `EntityDefinitions(LogicalName='${escape(op.entity)}')/Attributes(LogicalName='${escape(op.attribute)}')`,
       body: {
-        '@odata.type': 'Microsoft.Dynamics.CRM.PicklistAttributeMetadata',
+        '@odata.type': `Microsoft.Dynamics.CRM.${castType}`,
         OptionSet: { Options: merged },
       },
       capability: 'metadata.write',
@@ -569,7 +580,7 @@ async function applyOp(runtime, ctx, key, env, op, signal, planId) {
     if (op.values.description !== undefined) body.Description = label(op.values.description)
     await gateway.request(key, env, {
       method: 'PATCH',
-      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')/EntityDefinition`,
+      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')`,
       body,
       capability: 'metadata.write',
       signal,

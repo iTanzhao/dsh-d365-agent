@@ -22,7 +22,7 @@
  * as `@pN` aliases in the URL — both learned by probing, both encoded below.
  */
 import { DvError } from '../lib/errors.js'
-import { assertRecordKey, json, table } from '../lib/format.js'
+import { assertEntityName, assertRecordKey, json, table } from '../lib/format.js'
 import { textOut } from '../lib/tool-runtime.js'
 
 const ACTIONS = ['rules', 'check', 'merge']
@@ -113,7 +113,7 @@ export function register(ctx, runtime) {
           path: 'duplicaterules',
           query: {
             $select: 'duplicateruleid,name,baseentityname,statecode,statuscode,description',
-            ...(args.entity ? { $filter: `baseentityname eq '${args.entity}'` } : {}),
+            ...(args.entity ? { $filter: `baseentityname eq '${assertEntityName(args.entity)}'` } : {}),
             $orderby: 'name',
           },
           capability: 'data.read',
@@ -196,29 +196,32 @@ export function register(ctx, runtime) {
         if (targetId === subordinateId) {
           throw new DvError('目标与从属不能是同一条记录。', { code: 'bad-args' })
         }
+        const primaryField = entity === 'contact' ? 'fullname' : 'name'
         const [targetRow, subordinateRow] = await Promise.all([
           runtime.gateway.request(key, env, {
             path: `${entity === 'account' ? 'accounts' : 'contacts'}(${targetId})`,
-            query: { $select: 'name' },
+            query: { $select: primaryField },
             capability: 'data.read',
             signal,
             tool: 'dv_duplicate',
           }),
           runtime.gateway.request(key, env, {
             path: `${entity === 'account' ? 'accounts' : 'contacts'}(${subordinateId})`,
-            query: { $select: 'name' },
+            query: { $select: primaryField },
             capability: 'data.read',
             signal,
             tool: 'dv_duplicate',
           }),
         ])
+        const targetName = targetRow.data?.[primaryField] ?? targetId
+        const subordinateName = subordinateRow.data?.[primaryField] ?? subordinateId
         const confirmed = await runtime.confirm(ctx, exec, {
-          header: `合并${entity === 'account' ? '客户' : '联系人'}：${targetRow.data?.name ?? targetId}`,
-          question: `把「${subordinateRow.data?.name ?? subordinateId}」合并进「${targetRow.data?.name ?? targetId}」？`,
+          header: `合并${entity === 'account' ? '客户' : '联系人'}：${targetName}`,
+          question: `把「${subordinateName}」合并进「${targetName}」？`,
           detail: [
             `环境：${key}（${env.url}）`,
-            `目标（保留）：${targetRow.data?.name ?? targetId}`,
-            `从属（停用并保留为合并记录）：${subordinateRow.data?.name ?? subordinateId}`,
+            `目标（保留）：${targetName}`,
+            `从属（停用并保留为合并记录）：${subordinateName}`,
             args.updateContent ? `同时写入目标：${JSON.stringify(args.updateContent)}` : '',
             '',
             'Merge 不可撤销：从属记录 statecode 变为 1（merged=true），子记录会移到目标。',

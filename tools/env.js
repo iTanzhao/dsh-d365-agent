@@ -20,23 +20,13 @@ import { cancelPlan, listPlans } from '../lib/plans.js'
 import { clearMetaCache } from '../lib/meta-cache.js'
 import { DvError } from '../lib/errors.js'
 import { json, kv, table } from '../lib/format.js'
-import { textOut } from '../lib/tool-runtime.js'
+import { assertDataverseUrl, textOut } from '../lib/tool-runtime.js'
 
 const ACTIONS = ['list', 'show', 'save', 'remove', 'check', 'permissions']
 const CLOUD_NAMES = Object.keys(CLOUDS)
 
 function assertUrl(url) {
-  const text = String(url ?? '').trim().replace(/\/+$/, '')
-  if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}$/i.test(text)) {
-    throw new DvError(`无效环境地址：${url}`, { code: 'bad-url', hint: '形如 https://contoso-dev.crm5.dynamics.com。' })
-  }
-  if (!/dynamics/i.test(text)) {
-    throw new DvError(`环境地址不像 Dataverse 组织：${text}`, {
-      code: 'bad-url',
-      hint: '需要一个 *.dynamics.com（或中国云 *.dynamics.cn）的组织地址。',
-    })
-  }
-  return text
+  return assertDataverseUrl(url)
 }
 
 function normalizeExpiry(value) {
@@ -144,9 +134,9 @@ export function register(ctx, runtime) {
         if (!args.environment) {
           throw new DvError('save 需要 environment。', { code: 'bad-args', hint: '至少提供 environment 与 url。' })
         }
-        const key = String(args.environment).trim()
-        if (!/^[A-Za-z0-9._-]+$/.test(key)) {
-          throw new DvError(`环境 key 不能用：${key}`, { code: 'bad-key', hint: '用字母、数字、点、短横线。' })
+        const key = String(args.environment).trim().toLowerCase()
+        if (!/^[a-z0-9._-]+$/.test(key)) {
+          throw new DvError(`环境 key 不能用：${args.environment}`, { code: 'bad-key', hint: '用字母、数字、点、短横线。' })
         }
         const previous = config.environments[key] ?? {}
         const nextEnv = {
@@ -175,13 +165,14 @@ export function register(ctx, runtime) {
           await saveEnvironmentSecrets(runtime.dataDir, key, {
             clientSecret: args.clearSecret ? null : args.clientSecret,
           })
+          invalidateToken(runtime, key)
         }
         return textOut(`已保存环境 ${key}。\n${await describeEnv(runtime, next, key, nextEnv)}\n凭据存放：${args.clientSecret ? 'secrets.json（0600）' : '未改动'}`)
       }
 
       if (args.action === 'remove') {
         if (!args.environment) throw new DvError('remove 需要 environment。', { code: 'bad-args' })
-        const key = String(args.environment)
+        const key = String(args.environment).trim().toLowerCase()
         if (!config.environments[key]) throw new DvError(`环境 ${key} 不存在。`, { code: 'environment-not-configured' })
         const confirmed = await runtime.confirm(ctx, exec, {
           header: `移除环境 ${key}`,

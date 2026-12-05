@@ -5,6 +5,7 @@
  * it is a permission-boundary change, so it lives behind `data.access` and its
  * own confirmation card, and the card names the principal and the rights.
  */
+import { resolveEntityInfo } from '../lib/entity-set.js'
 import { DvError } from '../lib/errors.js'
 import { assertRecordKey } from '../lib/format.js'
 import { assertCapability } from '../lib/policy.js'
@@ -38,20 +39,8 @@ function principalOf(entity, id) {
  * from metadata instead of guessing (`opportunityid` vs `accountid`).
  */
 async function entityTarget(runtime, key, env, entity) {
-  const entityName = String(entity ?? '').trim()
-  const logical = /s$/i.test(entityName) ? entityName.slice(0, -1) : entityName
-  const response = await runtime.gateway.request(key, env, {
-    method: 'GET',
-    path: `EntityDefinitions(LogicalName='${logical}')`,
-    query: { $select: 'LogicalName,PrimaryIdAttribute' },
-    capability: 'data.read',
-    tool: 'dv_access',
-  })
-  const data = response?.data ?? {}
-  if (!data.LogicalName) {
-    throw new DvError(`找不到表定义：${entity}`, { code: 'bad-entity', hint: '传实体逻辑名（account）或集合名（accounts）。' })
-  }
-  return { logical: data.LogicalName, idName: data.PrimaryIdAttribute ?? `${data.LogicalName}id` }
+  const info = await resolveEntityInfo(runtime, key, env, entity, { tool: 'dv_access' })
+  return { logical: info.logical, idName: info.idName }
 }
 
 export function register(ctx, runtime) {

@@ -54,9 +54,10 @@ export function register(ctx, runtime) {
 
       if (args.action === 'show') {
         if (!args.id || !isGuid(args.id)) throw new DvError('show 需要 id（savedqueryvisualizationid）。', { code: 'bad-args' })
+        const collection = args.source === 'personal' ? 'userqueryvisualizations' : 'savedqueryvisualizations'
         const response = await runtime.gateway.request(key, env, {
           method: 'GET',
-          path: `savedqueryvisualizations(${args.id})`,
+          path: `${collection}(${args.id})`,
           query: { $select: SELECT },
           capability: 'data.read',
           signal,

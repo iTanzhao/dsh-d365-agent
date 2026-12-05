@@ -7,7 +7,7 @@
  * by `data.read` for the environment.
  */
 import { DvError } from '../lib/errors.js'
-import { assertEntityName, assertRecordKey, json, listJson, table } from '../lib/format.js'
+import { assertEntityName, assertIdentifier, assertRecordKey, json, listJson, table } from '../lib/format.js'
 import { textOut } from '../lib/tool-runtime.js'
 import { resolveEntityInfo, resolveEntitySet } from '../lib/entity-set.js'
 
@@ -172,9 +172,10 @@ export function register(ctx, runtime) {
         if (!args.field) {
           throw new DvError('group 需要 field。', { code: 'bad-args', hint: '例如 field=contoso_taxcategory。' })
         }
+        const field = assertIdentifier(args.field, 'field')
         const { value, truncated } = await runtime.gateway.getAll(key, env, set, {
           query: {
-            $apply: `groupby((${args.field}),aggregate($count as count))`,
+            $apply: `groupby((${field}),aggregate($count as count))`,
             $top: String(Math.min(top, 500)),
             ...(args.filter ? { $filter: args.filter } : {}),
           },
@@ -182,8 +183,8 @@ export function register(ctx, runtime) {
           signal,
           tool: 'dv_query',
         })
-        const rows = value.map((row) => ({ value: row[args.field], count: row.count }))
-        return textOut(`${table(rows, [{ key: 'value', label: args.field }, { key: 'count', label: 'count' }])}${truncated ? '\n（已截断）' : ''}`)
+        const rows = value.map((row) => ({ value: row[field], count: row.count }))
+        return textOut(`${table(rows, [{ key: 'value', label: field }, { key: 'count', label: 'count' }])}${truncated ? '\n（已截断）' : ''}`)
       }
 
       if (args.action === 'sample') {
@@ -273,7 +274,7 @@ export function register(ctx, runtime) {
         }
         if (!page.nextLink) notes.push('这是最后一页。')
         return textOut(
-          `${page.value.length} 条\n${json(page.value)}`
+          `${page.value.length} 条\n${listJson(page.value, { detail })}`
           + (page.nextLink ? `\n下一页：${page.nextLink}` : '')
           + (notes.length ? `\n${notes.join('\n')}` : ''),
         )

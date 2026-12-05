@@ -101,7 +101,7 @@ export function register(ctx, runtime) {
         query: {
           $orderby: 'enteredon desc',
           $filter: `_queueid_value eq ${queueId}`,
-          $select: 'queueitemid,objectid,objecttypecode,state,status,enteredon,priority',
+          $select: 'queueitemid,_objectid_value,objecttypecode,state,status,enteredon,priority',
         },
         maxRecords: top,
         signal,

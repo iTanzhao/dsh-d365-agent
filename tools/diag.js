@@ -74,8 +74,8 @@ export function register(ctx, runtime) {
       assertCapability(config.policy, key, 'ops.read')
       const action = String(args.action ?? 'trace')
 
-      if (action === 'trace' && exec?.readPage) {
-        const page = await runtime.gateway.getPage(key, env, exec.readPage, {
+      if (action === 'trace' && args.read_page) {
+        const page = await runtime.gateway.getPage(key, env, args.read_page, {
           capability: 'ops.read',
           signal: exec?.signal,
           tool: 'dv_diag',

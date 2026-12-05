@@ -115,28 +115,31 @@ export function register(ctx, runtime) {
         throw new DvError('language 必须是 LCID 整数。', { code: 'bad-args', hint: '例如 1033 en-US、2052 zh-CN。' })
       }
 
-      // Current labels first: a blind PUT would drop the other languages.
-      const current = await runtime.gateway.request(key, env, {
-        path,
-        query: { $select: 'DisplayName' },
-        capability: 'metadata.read',
-        signal,
-        tool: 'dv_translate',
-      })
+      const [current, typeRow] = await Promise.all([
+        runtime.gateway.request(key, env, {
+          path,
+          query: { $select: 'DisplayName' },
+          capability: 'metadata.read',
+          signal,
+          tool: 'dv_translate',
+        }),
+        args.column
+          ? runtime.gateway.request(key, env, {
+            path,
+            query: { $select: 'AttributeType' },
+            capability: 'metadata.read',
+            signal,
+            tool: 'dv_translate',
+          })
+          : Promise.resolve(null),
+      ])
       const labels = labelsOf(current.data?.DisplayName)
       const next = labels.filter((l) => l.language !== language)
       next.push({ language, label: String(args.label), managed: false })
 
       let cast
       if (args.column) {
-        const typeRow = await runtime.gateway.request(key, env, {
-          path,
-          query: { $select: 'AttributeType' },
-          capability: 'metadata.read',
-          signal,
-          tool: 'dv_translate',
-        })
-        const attributeType = String(typeRow.data?.AttributeType ?? '')
+        const attributeType = String(typeRow?.data?.AttributeType ?? '')
         cast = TYPE_CAST[attributeType]
         if (!cast) {
           throw new DvError(`不支持的类型：${attributeType || '（未知）'}`, {

@@ -2,6 +2,35 @@
 
 # 变更记录
 
+## 0.6.0 (alpha) — 2026-12-05
+
+### 安全加固（来自独立审计）
+
+- `dv_write` 的 `associate`/`disassociate` 此前只检查 `relationship` 非空；`../contacts(<guid>)#` 会被 URL 解析器归一化成对另一条记录的 `DELETE`。现在关系名按 OData 标识符校验，网关也会拒绝任何含 `..`、`#`、反斜杠或百分号编码分隔符的请求路径。
+- `dv_metadata_write` 的列名（`plan-update-attribute`、`plan-add-options`、`plan-delete-attribute`）同样先校验再进入 OData 键字面量。
+- 删除环境时一并删除已保存的权限；重建同名 key 不会静默恢复权限。
+- 「测试连接」会先过 Dataverse URL 白名单，手改 `config.json` 无法把 token 发到别处。
+- 审计 `limit` 收敛到 1–500，负数不再返回空的 200。
+
+### 计划状态如实记录
+
+- 先认领计划、再做零匹配检查，并发「作废」不会被覆盖成「已执行」。
+- `partial` 成为正式状态：部分失败的计划不再记成 `executed`。
+- 中止后未发送的记录/关系标记为 `skipped`，不再谎报「结果未知」。
+
+### 计划防篡改
+
+- 计划 hash 纳入 `expiresAt`；带 `finishedAt` 的计划即使被改回 `pending` 也会被拒绝。
+
+### 修复
+
+- `metadata-write execute` 的能力校验移到确认卡之前，不再「先让人批准、再报没权限」。
+- `metadata-write execute` 按计划自身的表检查安全实体类别，而不是调用方传的 `entity`。
+- `assertRecordKey`/`assertEntityName`/`assertIdentifier` 抛出真正的 `DvError`，提示能到达模型。
+- 设置页「移除技能」会真正删除上传的技能文件（此前只改 `config.skills.added`）。
+- 补齐计划状态与 `role.admin` 的客户端文案；README 更正密钥解析顺序。
+- 批量中止后未发送的操作补 `skipped` 结果，调用方能逐条汇报。
+
 ## 0.5.3 (alpha) — 2026-12-05
 
 ### 插件图标

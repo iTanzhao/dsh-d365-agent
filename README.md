@@ -48,7 +48,7 @@ dv_env action=set-permission environment=dev capability=data.write enabled=true
 - Default on: `data.read`, `metadata.read`, `ops.read`.
 - Default off: every write class — `data.write`, `data.delete`, `data.access`, `metadata.write`, `webresource.write`, `solution.write`, `security.write`, `message.invoke`, `workflow.write`, `plugin.write`, `ops.write`, `data.migrate` — plus `role.admin`, which `dv_security` reads need.
 - Security administration is its own gate: writes to `systemusers`, `roles`, `fieldpermissions`, `teams`, `businessunits`, and `fieldsecurityprofiles` require `security.write` even though they arrive as ordinary POST/PATCH calls. The gateway checks the path as well, so the rule holds outside the tool layer.
-- Secrets go to `secrets.json` (mode 0600); `config.json` only references them. Environment variables `D365_<ENV>_<KIND>` take precedence (useful for CI).
+- Secrets go to `secrets.json` (mode 0600); `config.json` only references them. Resolution order: inline value in `config.json` → stored secret → the variable named by `clientSecretEnv` → `D365_<ENV>_<KIND>` → `D365_<KIND>`. A stored secret therefore wins over CI variables; clear it on the settings page (or leave it unset for a CI-only environment) so environment variables apply.
 - Auth: application user + client secret (client credentials). No delegated or on-behalf-of sign-in in this version.
 
 ## How a call flows

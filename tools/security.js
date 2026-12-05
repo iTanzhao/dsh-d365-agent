@@ -188,11 +188,12 @@ export function register(ctx, runtime) {
           exec,
         })
         if (!confirmed) return textOut('已取消。')
+        const baseUrl = String(env.url).replace(/\/+$/, '')
         if (assign) {
           await gateway.request(key, env, {
             method: 'POST',
             path: `systemusers(${user.systemuserid})/systemuserroles_association/$ref`,
-            body: { '@odata.id': `${env.url}/api/data/v9.2/roles(${roleRow.roleid})` },
+            body: { '@odata.id': `${baseUrl}/api/data/v9.2/roles(${roleRow.roleid})` },
             capability: 'security.write',
             signal,
             tool: 'dv_security',
@@ -202,7 +203,7 @@ export function register(ctx, runtime) {
         await gateway.request(key, env, {
           method: 'DELETE',
           path: `systemusers(${user.systemuserid})/systemuserroles_association/$ref`,
-          query: { $id: `${env.url}/api/data/v9.2/roles(${roleRow.roleid})` },
+          query: { $id: `${baseUrl}/api/data/v9.2/roles(${roleRow.roleid})` },
           capability: 'security.write',
           signal,
           tool: 'dv_security',
