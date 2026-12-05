@@ -4,7 +4,7 @@
 
 DeepSeek Harness（DSH）插件，做 Dynamics 365 / Dataverse 的事：**34 个受控原语**、用 Markdown 写的**技能**、本地配置页。所有调用走同一个网关，所有写操作一律 *计划 → 确认 → 执行*。
 
-状态：**alpha 0.4.2**，见 [CHANGELOG](CHANGELOG.zh-CN.md)。
+状态：**alpha 0.6.0**，见 [CHANGELOG](CHANGELOG.zh-CN.md)。
 
 - 架构：[docs/architecture.zh-CN.md](docs/architecture.zh-CN.md)
 - 验收记录：[docs/acceptance.zh-CN.md](docs/acceptance.zh-CN.md)
