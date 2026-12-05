@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 0.5.3 (alpha) — 2026-12-05
+
+### Plugin icon
+
+- Added `icon.svg` (36×36 viewBox, transparent, single-colour "D"), exported as `./icon` and included in `files`. DSH's plugin list, plugin market and settings page read it; the row previously showed only the placeholder tile.
+
 ## 0.5.2 (alpha) — 2026-12-05
 
 ### Plugin listing metadata
