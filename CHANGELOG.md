@@ -2,6 +2,15 @@
 
 # Changelog
 
+## 0.6.1 (alpha) — 2026-12-05
+
+### Changed
+
+- Removing a local skill now only takes it off the skills list (recorded in `config.json`)
+  and **keeps the Markdown file on disk**, matching "remove from the plugin, not from my
+  disk". Add or upload the same file name again to bring it back. Bundled skills stay
+  disable-only.
+
 ## 0.6.0 (alpha) — 2026-12-05
 
 ### Security hardening (from an independent audit)

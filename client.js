@@ -48,7 +48,7 @@ window.__ModuleLoader__.load({
         'tab.plans': 'Pending plans',
         'tab.audit': 'Audit',
         'tab.skills': 'Skills',
-        'skill.desc': 'Skills are Markdown instructions: they compose the dv_* tools and never widen permissions. Toggle them for this machine; built-in skills can be disabled but not deleted. Changes apply to sessions started after the restart notice below.',
+        'skill.desc': 'Skills are Markdown instructions: they compose the dv_* tools and never widen permissions. Toggle them for this machine; built-in skills can be disabled but not removed. Removing a local skill only takes it off this list; the Markdown file stays on disk. Changes apply to sessions started after the restart notice below.',
         'skill.head.name': 'Name',
         'skill.head.source': 'Source',
         'skill.head.description': 'Description',
@@ -57,6 +57,7 @@ window.__ModuleLoader__.load({
         'skill.enable': 'Enable',
         'skill.disable': 'Disable',
         'skill.remove': 'Remove',
+        'skill.removeConfirm': 'Remove this skill from the list? The file stays on disk in the data directory skills folder — nothing is deleted.',
         'skill.add': 'Add local skill',
         'skill.pick': 'Load local .md…',
         'skill.path': 'Absolute path to a .md file',
@@ -184,7 +185,7 @@ window.__ModuleLoader__.load({
         'tab.plans': '待执行计划',
         'tab.audit': '审计',
         'tab.skills': '技能',
-        'skill.desc': '技能是 Markdown 说明书：只组合已有的 dv_* 工具，不能扩大权限。启停只影响本机新开的会话；内置技能可以停用、不能删除。修改保存后按下方提示重启 DSH。',
+        'skill.desc': '技能是 Markdown 说明书：只组合已有的 dv_* 工具，不能扩大权限。启停只影响本机新开的会话；内置技能可以停用、不能移除。移除本机技能只是把它从列表拿掉，文件仍保留在数据目录里。修改保存后按下方提示重启 DSH。',
         'skill.head.name': '名称',
         'skill.head.source': '来源',
         'skill.head.description': '说明',
@@ -193,6 +194,7 @@ window.__ModuleLoader__.load({
         'skill.enable': '启用',
         'skill.disable': '停用',
         'skill.remove': '移除',
+        'skill.removeConfirm': '从技能列表移除？本机文件会保留在数据目录的 skills 文件夹里，不会删除文件。',
         'skill.add': '添加本地技能',
         'skill.pick': '加载本地 md…',
         'skill.path': '本机 .md 文件的绝对路径',
@@ -813,6 +815,7 @@ window.__ModuleLoader__.load({
       }
 
       const remove = async (skill) => {
+        if (!window.confirm(t('skill.removeConfirm'))) return
         setBusy(skill.id)
         setNote(null)
         try {

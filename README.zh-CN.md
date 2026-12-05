@@ -127,7 +127,7 @@ dv_env action=set-permission environment=dev capability=data.write enabled=true
 - `d365-agent-audit-investigation`——审计追溯：单条时间线、按人/时段查、旧值→新值、定向回滚计划。
 - `d365-agent-webresource-maintenance`——Web 资源发布：查引用、备份、小步写入、发布、强刷回归。
 
-在设置页「技能」里管理：启停、用文件选择器导入本地 `.md`、更新、删除；内置技能只能停用不能删除。改动只影响本机，新会话需重启 DSH。
+在设置页「技能」里管理：启停、用文件选择器导入本地 `.md`、更新、移除。移除只是把技能从列表拿掉，`.md` 文件仍保留在数据目录；内置技能只能停用。改动只影响本机，新会话需重启 DSH。
 
 三个来源，一个优先级：**本地 > 社区 > 内置**。本地文件用同一个 `name` 就能覆盖社区或内置技能，团队改流程不必 fork 项目。
 

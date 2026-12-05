@@ -107,6 +107,21 @@ test('skill frontmatter parses, and local files join the bundled catalog', async
   assert.equal(catalog.find((item) => item.source === 'bundled')?.enabled, true)
 })
 
+test('removing a local skill keeps the file and only hides it from the catalog', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'd365-agent-skills-'))
+  await mkdir(join(dataDir, 'skills'), { recursive: true })
+  const file = join(dataDir, 'skills', 'demo.md')
+  await writeFile(file, '---\nname: local-demo\ndescription: local skill\n---\n\nSteps')
+
+  const hidden = { skills: { disabled: [], added: [], hidden: ['demo.md'] } }
+  assert.equal(allSkills(hidden, dataDir).some((skill) => skill.id === 'local-demo'), false)
+  assert.equal(readFileSync(file, 'utf8').includes('local-demo'), true)
+
+  // Un-hiding it (re-adding the file) brings the skill back without a restart.
+  const shown = { skills: { disabled: [], added: [], hidden: [] } }
+  assert.equal(allSkills(shown, dataDir).find((skill) => skill.id === 'local-demo')?.source, 'local')
+})
+
 test('community files register from other_skills, skip templates, and lose to local copies', async () => {
   const root = await mkdtemp(join(tmpdir(), 'd365-agent-community-'))
   await writeFile(join(root, 'a.md'), '---\nname: community-a\ndescription: from the community folder\n---\n\nBody')
