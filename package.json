@@ -29,8 +29,12 @@
     "skills/**",
     "other_skills/**",
     "locale/*.json",
+    "docs/*.md",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "CHANGELOG.zh-CN.md"
   ],
   "dsh": {
     "bundle": {
