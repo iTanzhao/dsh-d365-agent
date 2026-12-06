@@ -4,7 +4,7 @@
 
 A DeepSeek Harness (DSH) plugin for Dynamics 365 / Dataverse: **34 gated primitives**, Markdown **skills** for the workflows, and a local settings page. Every call goes through one gateway, and every write is *plan → confirm → execute*.
 
-Status: **alpha 0.6.0**. See [CHANGELOG.md](CHANGELOG.md).
+Status: **alpha 0.6.5**. See [CHANGELOG.md](CHANGELOG.md).
 
 - Architecture: [docs/architecture.md](docs/architecture.md)
 - Acceptance run: [docs/acceptance.md](docs/acceptance.md)
