@@ -72,3 +72,70 @@ test('abort stops after a chunk whose response cannot be mapped', async () => {
   assert.ok(results.slice(2).every((result) => result.skipped === true))
 })
 
+function readRuntime() {
+  const runtime = batchRuntime()
+  runtime.cfg = async () => ({
+    defaultEnvironment: 'dev',
+    environments: { dev: env },
+    policy: { environments: { dev: { 'data.read': true } } },
+  })
+  return runtime
+}
+
+const readOps = [
+  { method: 'GET', path: 'accounts?$select=name', capability: 'data.read' },
+  { method: 'GET', path: 'contacts?$select=name', capability: 'data.read' },
+]
+
+function part(set, contentId) {
+  return {
+    ok: true,
+    status: 200,
+    data: { '@odata.context': `https://x/api/data/v9.2/$metadata#${set}(name)`, value: [] },
+    contentId,
+  }
+}
+
+test('a Content-ID echoed by the server maps results by id, not by position', async () => {
+  const gateway = new Gateway(readRuntime())
+  // The server answers out of order: contacts first, accounts second.
+  gateway.sendBatchChunk = async () => [part('contacts', 'op-1'), part('accounts', 'op-0')]
+
+  const results = await gateway.batch('dev', env, readOps, { capability: 'data.read', chunkSize: 2 })
+
+  assert.equal(results[0].mapping, 'content-id')
+  assert.match(results[0].data['@odata.context'], /accounts/)
+  assert.match(results[1].data['@odata.context'], /contacts/)
+})
+
+test('duplicate Content-IDs make the whole chunk unknown', async () => {
+  const gateway = new Gateway(readRuntime())
+  gateway.sendBatchChunk = async () => [part('accounts', 'op-0'), part('contacts', 'op-0')]
+
+  const results = await gateway.batch('dev', env, readOps, { capability: 'data.read', chunkSize: 2 })
+
+  assert.ok(results.every((result) => result.unknown === true))
+})
+
+test('a sub-response whose context contradicts its position makes the chunk unknown', async () => {
+  const gateway = new Gateway(readRuntime())
+  // Both parts say "accounts", but the second request was contacts.
+  gateway.sendBatchChunk = async () => [part('accounts'), part('accounts')]
+
+  const results = await gateway.batch('dev', env, readOps, { capability: 'data.read', chunkSize: 2 })
+
+  assert.ok(results.every((result) => result.unknown === true))
+})
+
+test('an ordered response with matching contexts maps positionally', async () => {
+  const gateway = new Gateway(readRuntime())
+  gateway.sendBatchChunk = async () => [part('accounts'), part('contacts')]
+
+  const results = await gateway.batch('dev', env, readOps, { capability: 'data.read', chunkSize: 2 })
+
+  assert.equal(results[0].mapping, 'order-verified')
+  assert.match(results[0].data['@odata.context'], /accounts/)
+  assert.match(results[1].data['@odata.context'], /contacts/)
+})
+
+

@@ -146,6 +146,8 @@ dv_env action=permissions environment=dev
 - 删除确认后即最终；**没有 restore 动作**——软删除记录只有在回收站窗口内由别的入口（UI）还原才可能回来，且没人保证窗口有多长。
 - 导入是异步的：服务返回 `ImportJobId` 时工具会带出来，用 `dv_job action=get id=<ImportJobId>` 跟结果；没带就用 `dv_job action=list type=203 state=all` 找最近一条。
 - 直连拦截能识别把 org URL 当参数传的常见形态；手写 `curl` 仍可绕过。网关不是网络边界。
+- 批量结果按请求归属、不靠猜：每个子请求带 `Content-ID`，服务端回显就按 id 映射；没有回显时，段数、结构、`@odata.context`
+  必须与请求顺序一致才按顺序映射；任何异常整块标 `unknown`（先核对再重试）。
 - `dv_invoke` 是逃生口不是万能钥匙：未登记消息按 `message-unclassified` 拒绝。
 - `dv_webresource action=preview` 不在聊天里渲染：它只写一个本地文件，资源跑在 `sandbox="allow-scripts"`（opaque origin）的 iframe 里，CSP 禁止一切外部请求、表单、弹窗与顶层跳转；上限 256KB、仅 HTML、每次都要确认。是否打开这个文件由你决定，其中的脚本也碰不到 DSH 页面和网络。
 - 翻译：Web API 没有翻译包导入导出，`dv_translate` 只改显示名标签。

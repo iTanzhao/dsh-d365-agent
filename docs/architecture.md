@@ -278,7 +278,8 @@ The full tool list, arguments and measured results are in the tool table of `REA
 
 - The input is an array, not one call per item; the tool slices it into batches internally (within platform limits).
 - One plan, one confirmation, one execution; per-item results are returned (success/failure/reason).
-- `onError=continue` is the default; failure details go into the result and the skill judges from them.
+- `onError` defaults to `abort` (stop at the first failure); pass `onError=continue` explicitly to run the rest.
+- Results are tied to requests, never guessed: each part carries a `Content-ID`; if the server echoes it, mapping is by id, otherwise the response count, part structure and `@odata.context` must all agree with the request order. Any anomaly (missing, extra, duplicate, reordered or malformed part) marks the whole chunk `unknown` with a "verify before retry" hint.
 - The plan gives the total count, the first N samples, and failure predictions (for example, looking up references that do not exist).
 
 ### 5.3 Plan-Confirm-Execute

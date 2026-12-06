@@ -2,6 +2,17 @@
 
 # Changelog
 
+## 0.6.5 — 2026-12-06
+
+### Fixed
+
+- Batch results are attached to requests instead of assumed: every `$batch` part carries a stable `Content-ID`. A server that
+  echoes it is mapped by id; without an echo, the part count, part structure and each `@odata.context` must agree with the
+  request order. Any anomaly — missing, extra, duplicate, reordered or malformed part — marks the whole chunk `unknown` with
+  a "verify before retrying" hint instead of a guessed success.
+- The documented batch default is now `onError=abort` (it already was in code).
+- New tests cover reordered, duplicate, extra, missing and context-mismatched sub-responses.
+
 ## 0.6.4 — 2026-12-06
 
 ### Fixed

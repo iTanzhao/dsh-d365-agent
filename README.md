@@ -146,6 +146,9 @@ Writing your own skill (file format, quality checklist, private-skill placement,
 - Deletes are final once confirmed; there is no restore action — a soft-deleted row only comes back if something else (the UI) restores it inside the recycle-bin window, and nothing promises that window is long enough.
 - Import is asynchronous: the tool returns the `ImportJobId` when the service provides it; follow it with `dv_job action=get id=<ImportJobId>` (otherwise `dv_job action=list type=203 state=all` finds the latest job).
 - The direct-access guard catches common tool arguments that point at an org URL; a hand-written `curl` can still bypass it. It is accident prevention, not an enforceable boundary — if you need a guarantee, put host-level egress rules or a network policy around the harness as well.
+- Batch results are attached, not assumed: every sub-request carries a `Content-ID`; if a server echoes it, results map by id.
+  Without it, the response must match in count, structure and `@odata.context` before order mapping is trusted — any doubt marks
+  the whole chunk `unknown` (verify before retrying).
 - `dv_invoke` is an escape hatch, not a master key: unknown messages are refused by `message-unclassified`.
 - `dv_webresource action=preview` never renders inside the chat: it writes one local file whose resource runs in `sandbox="allow-scripts"` (opaque origin) with a CSP that blocks every external request, form, popup and top-level navigation; 256 KB cap, HTML only, one confirmation each time. Opening that file is the user's decision, and its scripts stay unable to reach the DSH page or the network.
 - Translation: the Web API exposes no translation zip import/export, so `dv_translate` edits display labels only.
