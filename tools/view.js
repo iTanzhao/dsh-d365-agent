@@ -79,15 +79,26 @@ function removeCells(layoutXml, remove) {
 }
 
 function editFetch(fetchXml, add, remove, keep) {
-  let xml = String(fetchXml ?? '')
-  const present = new Set(fetchAttrsOf(xml))
+  const xml = String(fetchXml ?? '')
+  // Only the ROOT entity's attribute list is ours to edit: a fetchxml view can
+  // carry link-entity joins, and deleting "name" from one of those would change
+  // the join, not the view's columns.
+  const entityStart = xml.indexOf('<entity')
+  const entityEnd = entityStart >= 0 ? xml.indexOf('</entity>', entityStart) : -1
+  if (entityStart < 0 || entityEnd < 0) return xml
+  const head = xml.slice(0, entityEnd)
+  const tail = xml.slice(entityEnd)
+
+  const present = new Set(fetchAttrsOf(head))
   const extra = add.filter((column) => !present.has(column) && !keep.includes(column))
-  if (extra.length) xml = xml.replace(/<\/entity>/, `${extra.map((column) => `<attribute name="${xmlEsc(column)}" />`).join('')}</entity>`)
+  let nextHead = head
+  if (extra.length) nextHead += extra.map((column) => `<attribute name="${xmlEsc(column)}" />`).join('')
   for (const column of remove) {
     if (keep.includes(column)) continue
-    xml = xml.replace(new RegExp(`<attribute\\s+name="${column.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*/>`, 'g'), '')
+    const pattern = new RegExp(`<attribute\\s+name="${column.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*/>`, 'g')
+    nextHead = nextHead.replace(pattern, '')
   }
-  return xml
+  return nextHead + tail
 }
 
 export function register(ctx, runtime) {
@@ -235,6 +246,7 @@ export function register(ctx, runtime) {
         const fetchxml = buildFetch(row.LogicalName, clean, row.PrimaryIdAttribute, row.PrimaryNameAttribute)
         const layoutxml = buildLayout(row.LogicalName, clean, row.ObjectTypeCode, row.PrimaryIdAttribute, row.PrimaryNameAttribute)
 
+        if (publish) assertCapability(config.policy, key, 'solution.write')
         const confirmed = await runtime.confirm(ctx, exec, {
           header: '新建视图',
           question: `在 ${row.LogicalName} 上新建视图「${args.name}」？`,
@@ -316,6 +328,7 @@ export function register(ctx, runtime) {
         if (removed.removed.length) changes.push(`-${removed.removed.join(', ')}`)
         if (!changes.length) return textOut(`视图「${view.name}」没有需要修改的内容。`)
 
+        if (publish) assertCapability(config.policy, key, 'solution.write')
         const confirmed = await runtime.confirm(ctx, exec, {
           header: '修改视图',
           question: `修改视图「${view.name}」（${entity}）？`,

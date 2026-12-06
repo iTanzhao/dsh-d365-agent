@@ -25,6 +25,12 @@ function harness(config) {
     saveConfig: async (next) => {
       Object.assign(config, next)
     },
+    updateConfig: async (mutate) => {
+      const next = structuredClone(config)
+      const result = await mutate(next)
+      Object.assign(config, next)
+      return result
+    },
     audit: { record: async () => {} },
   }
   registerRoutes({ runtime, connection, origin: 'http://127.0.0.1:8080' })

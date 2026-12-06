@@ -26,9 +26,19 @@ async function findRole(runtime, key, env, role, signal) {
     signal,
     tool: 'dv_security',
   })
-  const roleRow = value[0]
-  if (!roleRow) throw new DvError(`找不到角色：${role}`, { code: 'not-found', hint: '同名角色可按业务部门重复，用 GUID 精确指定。' })
-  return roleRow
+  if (value.length === 0) throw new DvError(`找不到角色：${role}`, { code: 'not-found', hint: '同名角色可按业务部门重复，用 GUID 精确指定。' })
+  if (value.length > 1) {
+    // Roles repeat per business unit: picking the first one would silently
+    // change the wrong department's role.
+    throw new DvError(
+      `角色名「${role}」不唯一，匹配到 ${value.length} 个（可能跨业务部门）。`,
+      {
+        code: 'ambiguous-role',
+        hint: `用 GUID 指定；候选：${value.map((row) => `${row.roleid}（业务部门 ${row.businessunitid}）`).join('；')}`,
+      },
+    )
+  }
+  return value[0]
 }
 
 async function findUser(runtime, key, env, user, signal) {

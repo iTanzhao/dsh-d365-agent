@@ -54,9 +54,14 @@ export function register(ctx, runtime) {
         publishAll: { type: 'boolean', description: 'For publish: publish everything (default false → scoped to entities).' },
         entities: { type: 'array', description: 'For publish: entity logical names to publish (empty = none).', items: { type: 'string' } },
         file: { type: 'string', description: 'For export: target .zip path; for import: source .zip path.' },
+        managed: { type: 'boolean', description: 'For export: export a managed package (default false → unmanaged).' },
         importJobId: { type: 'string', description: 'For import: optional GUID for the import job.' },
         overwrite: { type: 'boolean', description: 'For import: overwrite unmanaged customizations (default false).' },
         planId: { type: 'string', description: 'Plan id for execute/cancel.' },
+        filter: { type: 'string', description: 'For list: OData $filter without the prefix, e.g. "ismanaged eq true" or "contains(uniquename,\'ROWPO\')".' },
+        componentType: { type: 'integer', description: 'For components: keep only this numeric component type (1 table, 2 column, 26 view, 60 form, 61 web resource…).' },
+        top: { type: 'integer', description: 'For list/components: rows to return (default 200 / 500, max 1000).' },
+        page: { type: 'string', description: 'For list/components: continue from a previous 「下一页」 link (fetch it as-is).' },
         environment: { type: 'string', description: 'Environment key; the default is used when omitted.' },
       },
     },
@@ -77,37 +82,57 @@ export function register(ctx, runtime) {
       const signal = exec?.signal
 
       if (args.action === 'list') {
-        const { value } = await runtime.gateway.getAll(key, env, 'solutions', {
-          query: {
-            $select: 'uniquename,friendlyname,version,ismanaged,installedon',
-            ...(args.filter ? { $filter: args.filter } : {}),
-            $orderby: 'uniquename',
-            $top: '200',
-          },
-          maxRecords: 200,
-          capability: 'metadata.read',
-          signal,
-          tool: 'dv_solution',
-        })
-        return textOut(`${value.length} 个解决方案\n${table(value, [
+        const limit = Math.min(Math.max(Number(args.top ?? 200), 1), 1000)
+        const page = args.page
+          ? await runtime.gateway.getPage(key, env, args.page, { maxRecords: limit, capability: 'metadata.read', signal, tool: 'dv_solution' })
+          : await runtime.gateway.getAll(key, env, 'solutions', {
+            query: {
+              $select: 'uniquename,friendlyname,version,ismanaged,installedon',
+              ...(args.filter ? { $filter: args.filter } : {}),
+              $orderby: 'uniquename',
+              $top: String(limit),
+            },
+            maxRecords: limit,
+            capability: 'metadata.read',
+            signal,
+            tool: 'dv_solution',
+          })
+        return textOut(`${page.value.length} 个解决方案${page.truncated ? `（已到 ${limit} 条上限）` : ''}\n${table(page.value, [
           { key: 'uniquename', label: 'unique' },
           { key: 'friendlyname', label: 'name' },
           { key: 'version', label: 'version' },
           { key: 'ismanaged', label: 'managed' },
-        ])}`)
+        ])}${page.nextLink ? `\n\n下一页（用 page 参数原样传回）：\n${page.nextLink}` : ''}`)
       }
 
       if (args.action === 'show') {
         const solution = String(args.solution ?? '').trim()
         if (!solution) throw new DvError('需要 solution。', { code: 'bad-args' })
-        const response = await runtime.gateway.request(key, env, {
-          path: `solutions(uniquename='${encodeURIComponent(escape(solution))}')`,
-          query: { $select: 'uniquename,friendlyname,version,ismanaged,description,publisherid', $expand: 'publisherid($select=uniquename,friendlyname)' },
+        const select = 'solutionid,uniquename,friendlyname,version,ismanaged,installedon,description,modifiedon'
+        const lookup = async (expand) => runtime.gateway.getAll(key, env, 'solutions', {
+          query: {
+            $filter: `uniquename eq '${escape(solution)}'`,
+            $select: select,
+            ...(expand ? { $expand: 'publisherid($select=uniquename,friendlyname,customizationprefix)' } : {}),
+            $top: '2',
+          },
+          maxRecords: 2,
           capability: 'metadata.read',
           signal,
           tool: 'dv_solution',
         })
-        return textOut(json(response.data))
+        let rows
+        try {
+          rows = await lookup(true)
+        } catch {
+          // Some orgs reject $expand on solutions; the publisher is a nicety, not the answer.
+          rows = await lookup(false)
+        }
+        const row = rows.value[0]
+        if (!row) throw new DvError(`没找到解决方案：${solution}`, { code: 'not-found', hint: '先用 dv_solution list 看唯一名。' })
+        const detail = { ...row }
+        delete detail['@odata.etag']
+        return textOut(json(detail))
       }
 
       if (args.action === 'components') {
@@ -125,25 +150,30 @@ export function register(ctx, runtime) {
         })
         const row = found.data?.value?.[0]
         if (!row) throw new DvError(`没找到解决方案：${solution}`, { code: 'not-found', hint: '先用 dv_solution list 看唯一名。' })
-        const { value } = await runtime.gateway.getAll(key, env, 'solutioncomponents', {
-          query: {
-            $filter: `_solutionid_value eq ${row.solutionid}`,
-            $select: 'solutioncomponentid,componenttype,objectid',
-            $top: '500',
-          },
-          maxRecords: 500,
-          capability: 'metadata.read',
-          signal,
-          tool: 'dv_solution',
-        })
+        const limit = Math.min(Math.max(Number(args.top ?? 500), 1), 1000)
+        const filterParts = [`_solutionid_value eq ${row.solutionid}`]
+        if (Number.isInteger(args.componentType)) filterParts.push(`componenttype eq ${args.componentType}`)
+        const page = args.page
+          ? await runtime.gateway.getPage(key, env, args.page, { maxRecords: limit, capability: 'metadata.read', signal, tool: 'dv_solution' })
+          : await runtime.gateway.getAll(key, env, 'solutioncomponents', {
+            query: {
+              $filter: filterParts.join(' and '),
+              $select: 'solutioncomponentid,componenttype,objectid,rootsolutioncomponentid',
+              $top: String(limit),
+            },
+            maxRecords: limit,
+            capability: 'metadata.read',
+            signal,
+            tool: 'dv_solution',
+          })
         const types = {
           1: '表', 2: '列', 3: '关系', 4: '选项值', 10: '选项集', 20: '安全角色', 26: '视图', 29: '工作流',
           60: '窗体', 61: 'Web 资源', 62: '站点地图', 63: '图表', 70: '字段安全配置', 80: '应用', 300: '其他',
         }
-        return textOut(`${solution}（${row.version ?? ''}）：${value.length} 个组件\n${table(
-          value.map((c) => ({ type: types[c.componenttype] ?? c.componenttype, id: c.objectid })),
-          [{ key: 'type', label: '类型' }, { key: 'id', label: '组件' }],
-        )}`)
+        return textOut(`${solution}（${row.version ?? ''}）：${page.value.length} 个组件${page.truncated ? `（已到 ${limit} 条上限）` : ''}\n${table(
+          page.value.map((c) => ({ type: types[c.componenttype] ?? c.componenttype, id: c.objectid, root: c.rootsolutioncomponentid ?? '' })),
+          [{ key: 'type', label: '类型' }, { key: 'id', label: '组件' }, { key: 'root', label: 'root' }],
+        )}${page.nextLink ? `\n\n下一页（用 page 参数原样传回）：\n${page.nextLink}` : ''}`)
       }
 
       if (args.action === 'create' || args.action === 'update') {
@@ -187,9 +217,19 @@ export function register(ctx, runtime) {
         const body = {}
         if (args.friendlyName) body.friendlyname = args.friendlyName
         if (args.version) body.version = args.version
+        if (Object.keys(body).length === 0) throw new DvError('update 至少需要 friendlyName 或 version。', { code: 'bad-args' })
+        const existing = await runtime.gateway.getAll(key, env, 'solutions', {
+          query: { $filter: `uniquename eq '${escape(solution)}'`, $select: 'solutionid', $top: '2' },
+          maxRecords: 2,
+          capability: 'metadata.read',
+          signal,
+          tool: 'dv_solution',
+        })
+        const target = existing.value[0]
+        if (!target) throw new DvError(`没找到解决方案：${solution}`, { code: 'not-found', hint: '先用 dv_solution list 看唯一名。' })
         await runtime.gateway.request(key, env, {
           method: 'PATCH',
-          path: `solutions(uniquename='${encodeURIComponent(escape(solution))}')`,
+          path: `solutions(${target.solutionid})`,
           body,
           capability: 'solution.write',
           signal,
@@ -274,10 +314,11 @@ export function register(ctx, runtime) {
       if (args.action === 'export') {
         const solution = String(args.solution ?? '').trim()
         if (!solution) throw new DvError('需要 solution。', { code: 'bad-args' })
+        const managed = args.managed === true
         const response = await runtime.gateway.request(key, env, {
           method: 'POST',
           path: 'ExportSolution',
-          body: { SolutionName: solution, Managed: false },
+          body: { SolutionName: solution, Managed: managed },
           capability: 'solution.write',
           signal,
           tool: 'dv_solution',
@@ -285,9 +326,26 @@ export function register(ctx, runtime) {
         const base64 = response.data?.ExportSolutionFile
         if (!base64) throw new DvError('ExportSolution 没有返回文件。', { code: 'export-failed' })
         const bytes = Buffer.from(base64, 'base64')
-        const target = args.file ? args.file : join(runtime.dataDir, 'artifacts', `${solution}.zip`)
+        let version = ''
+        try {
+          const found = await runtime.gateway.request(key, env, {
+            path: 'solutions',
+            query: { $filter: `uniquename eq '${escape(solution)}'`, $select: 'version', $top: '2' },
+            capability: 'metadata.read',
+            signal,
+            tool: 'dv_solution',
+          })
+          version = found.data?.value?.[0]?.version ?? ''
+        } catch {
+          // The version only names the file; the export itself already happened.
+        }
+        const suffix = `${version ? `_${version}` : ''}${managed ? '_managed' : ''}`
+        const target = args.file ? args.file : join(runtime.dataDir, 'artifacts', `${solution}${suffix}.zip`)
         await writeFile(target, bytes)
-        return textOut(`已导出 ${solution}（${bytes.length} 字节）到 ${target}。`)
+        return textOut(
+          `已导出 ${solution}（${managed ? '托管包' : '非托管包'}，${version || '版本未知'}，${bytes.length} 字节）到 ${target}。`
+          + `${managed ? '\n托管包导入到目标环境后不可再改，且不能删除；先在非生产环境验一次。' : ''}`,
+        )
       }
 
       if (args.action === 'import') {

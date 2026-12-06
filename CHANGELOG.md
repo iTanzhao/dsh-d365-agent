@@ -2,6 +2,26 @@
 
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Gate tables by what they are, not only by how they are addressed: writes to `workflow`, `workflow`-family metadata
+  and web resources now require `workflow.write` / `webresource.write`, and plugin registration tables require
+  `plugin.write` — the generic write tool can no longer reach them with plain `data.write`.
+- `dv_env save` / `remove` (rename/delete, no confirmation) and every settings-page save go through one locked
+  read-modify-write, so a concurrent page save can no longer restore a permission that was just revoked.
+- Publishing is checked before the first write: form, view, web-resource and label edits ask for `solution.write`
+  up front instead of failing after the change with "not authorized".
+- `dv_metadata_read` `entities` no longer silently stops at the row cap: metadata rows are not paged server-side,
+  so the tool now says when the answer is incomplete instead of pretending it is the whole list.
+- A truncated page no longer hands out a "next page" link that skips the rows it dropped.
+- View column edits write `layoutxml` and `fetchxml` together (a column added to only one renders empty).
+- Audit reads fall back when a deployment rejects the `changedata` column, and no longer truncate old/new values to
+  60 characters.
+- Import counts rows with a quote-aware reader (a newline inside a quoted field no longer splits a record).
+- `dv_activity` list reads `activitypointers` (the singular collection name answered 404 on some organizations).
+
 ## 0.6.2 (alpha) — 2026-12-05
 
 ### Changed

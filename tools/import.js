@@ -32,10 +32,50 @@ function call(runtime, key, env, options) {
   return runtime.gateway.request(key, env, { tool: 'dv_import', ...options })
 }
 
-/** Count CSV data rows: header line + rows, tolerating CRLF and a trailing newline. */
+/**
+ * Count CSV data rows. Splitting on newlines is wrong the moment a quoted field
+ * contains one, so the reader is a small state machine: a newline ends a record
+ * only while outside quotes, and `""` is an escaped quote.
+ */
+function csvRecords(csv) {
+  const text = String(csv).replace(/^\uFEFF/, '')
+  const records = []
+  let current = ''
+  let quoted = false
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i]
+    if (quoted) {
+      if (char === '"') {
+        if (text[i + 1] === '"') {
+          current += '"'
+          i += 1
+        } else {
+          quoted = false
+        }
+      } else {
+        current += char
+      }
+      continue
+    }
+    if (char === '"') {
+      quoted = true
+      continue
+    }
+    if (char === '\n' || char === '\r') {
+      if (char === '\r' && text[i + 1] === '\n') i += 1
+      if (current.trim() !== '') records.push(current)
+      current = ''
+      continue
+    }
+    current += char
+  }
+  if (current.trim() !== '') records.push(current)
+  return records
+}
+
 function csvRows(csv) {
-  const lines = String(csv).replace(/^\uFEFF/, '').split(/\r?\n/).filter((line) => line.trim() !== '')
-  return { header: lines[0] ?? '', rows: Math.max(0, lines.length - 1), sample: lines.slice(1, 3) }
+  const records = csvRecords(csv)
+  return { header: records[0] ?? '', rows: Math.max(0, records.length - 1), sample: records.slice(1, 3) }
 }
 
 function parseCsvHeader(header) {

@@ -157,7 +157,6 @@ The three are orthogonal and all are required. Identity is "what Dataverse allow
 | `plugin.write` | Plug-in registration | Add/change/remove and enable/disable steps and images | Off | High |
 | `ops.read` | Diagnostics and job inspection | Trace logs, async jobs, health | On | Low |
 | `ops.write` | Job control | Cancel a job | Off | Medium |
-| `data.migrate` | Cross-environment migration | Read source environment + write target environment | Off | High |
 
 **No built-in environment tiering**: production and test are not distinguished, all environments are treated alike; matrix defaults only seed the initial state (write classes are off by default), and whether to enable them is entirely the user's call.
 
@@ -548,7 +547,7 @@ The first acceptance round ran on Demo (`https://contoso-dev.crm5.dynamics.com`)
 | 6 | Failure paths | disable permission→`dv_write`; `dv_invoke FooBar`; tamper with plan→execute | — | ✅ (all three rejections wrote nothing) |
 | 7 | Create a business table | `plan-create-entity` → 1:N / N:N relationships → delete cascades | metadata.write | ✅ (temporary probe table deleted after verification) |
 | 8 | Assign a role to a team | `dv_query`(team) → `dv_security` | security.write | ⏳ pending second round |
-| 9 | Move data across environments | source `dv_query` → target `dv_write` | data.read/write/migrate | ⏳ `dv_import` is P1 |
+| 9 | Move data across environments | source `dv_query` → target `dv_write` | data.read (source) + data.write (target) | ⏳ `dv_import` is P1 |
 | 10 | Diagnose plug-ins/async jobs | `dv_job` → `dv_diag` → `dv_query` | ops.read | ✅ (read chain verified) |
 
 > **Conclusion**: the 34 primitives of the first version cover the vast majority of daily operations; the remaining gaps concentrate on platform limitations such as "removing solution components" and "translation zip import/export" (see §5.6 and `docs/acceptance.md`).

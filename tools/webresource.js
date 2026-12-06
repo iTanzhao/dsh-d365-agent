@@ -179,6 +179,7 @@ export function register(ctx, runtime) {
         if (args.action === 'update' && !existing) {
           throw new DvError(`Web 资源不存在：${args.name}`, { code: 'not-found', hint: '改用 action=create。' })
         }
+        if (args.publish) assertCapability(config.policy, key, 'solution.write')
         const confirmed = await runtime.confirm(ctx, exec, {
           header: `${args.action === 'create' ? '新建' : '更新'} Web 资源`,
           question: `${args.action === 'create' ? '创建' : '覆盖'} ${args.name}（${bytes.length} 字节）到 ${key}？`,

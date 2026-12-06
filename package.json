@@ -1,6 +1,6 @@
 {
   "name": "dsh-d365-agent",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "type": "module",
   "description": "Dataverse agent toolkit for DSH: one gated data path, plan-before-write, and Markdown skills for repeatable D365 work.",
   "license": "MIT",

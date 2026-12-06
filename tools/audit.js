@@ -161,19 +161,39 @@ export function register(ctx, runtime) {
         throw new DvError('history 需要记录 id', { code: 'missing-id', hint: '先 dv_query 查记录 id（或从用户给的链接里取 GUID）。' })
       }
 
-      const response = await runtime.gateway.request(key, env, {
-        path: 'audits',
-        capability: 'data.read',
-        signal: exec?.signal,
-        tool: 'dv_audit',
-        query: {
-          $select: 'auditid,createdon,operation,action,objecttypecode,changedata,attributemask,_userid_value',
-          $filter: filters.join(' and '),
-          $orderby: 'createdon desc',
-          $top: top,
-          $expand: 'userid($select=fullname,domainname)',
-        },
+      // Some deployments refuse the column-level payload ("changedata") on the
+      // audit entity. Reading the row is still useful without it, so retry once
+      // without the column and say that the before/after values are unavailable.
+      const query = (withChangedata) => ({
+        $select: withChangedata
+          ? 'auditid,createdon,operation,action,objecttypecode,changedata,attributemask,_userid_value'
+          : 'auditid,createdon,operation,action,objecttypecode,attributemask,_userid_value',
+        $filter: filters.join(' and '),
+        $orderby: 'createdon desc',
+        $top: top,
+        $expand: 'userid($select=fullname,domainname)',
       })
+      let response
+      let changedataUnavailable = false
+      try {
+        response = await runtime.gateway.request(key, env, {
+          path: 'audits',
+          capability: 'data.read',
+          signal: exec?.signal,
+          tool: 'dv_audit',
+          query: query(true),
+        })
+      } catch (error) {
+        if (!/0x80060888|changedata/i.test(String(error?.message ?? ''))) throw error
+        changedataUnavailable = true
+        response = await runtime.gateway.request(key, env, {
+          path: 'audits',
+          capability: 'data.read',
+          signal: exec?.signal,
+          tool: 'dv_audit',
+          query: query(false),
+        })
+      }
       const rows = response.data?.value ?? []
       const scope = args.id ? `记录 ${args.id}` : args.entity ? `表 ${args.entity}` : '全组织'
       const windowText = `最近 ${hours} 小时`
@@ -192,7 +212,7 @@ export function register(ctx, runtime) {
           const changes = parseChangedata(row.changedata)
           const head = `${when(row.createdon)}  ${actionLabel(row.action)}  ${userOf(row)}`
           if (changes.length > 0) {
-            return [head, ...changes.map((change) => `  ${change.field}: ${shortValue(change.old, 60)} → ${shortValue(change.new, 60)}`)].join('\n')
+            return [head, ...changes.map((change) => `  ${change.field}: ${shortValue(change.old, 200)} → ${shortValue(change.new, 200)}`)].join('\n')
           }
           if (row.operation === 1) return `${head}\n  （新建记录${row.attributemask ? `，列掩码 ${row.attributemask}` : ''}）`
           if (row.operation === 3) return `${head}\n  （删除记录）`
@@ -203,7 +223,7 @@ export function register(ctx, runtime) {
           '',
           blocks.join('\n\n'),
           '',
-          '说明：列级审计没开启时，只能看到"有人改过"，看不到改前改后的值。',
+          '说明：列级审计没开启时，只能看到"有人改过"，看不到改前改后的值。' + (changedataUnavailable ? '\n该环境不允许读取列级变更（changedata），本次只看得到操作与用户。' : ''),
         ].join('\n'))
       }
 

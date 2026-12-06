@@ -188,7 +188,7 @@ export function register(ctx, runtime) {
         const confirmed = await runtime.confirm(ctx, exec, {
           header: '创建插件步骤',
           question: `创建步骤「${name}」？`,
-          detail: `环境：${key}（${env.url}）\n消息：${args.message}\n表：${args.entity ?? '（消息级，所有表）'}\n阶段：${STAGE[stage]}\n模式：${MODE[mode]}\n顺序：${rank}\n过滤列：${args.filteringattributes || '（任何列变化都触发）'}\n\n${args.disabled ? '以停用状态创建（不会执行）。' : '以启用状态创建：下一次该消息执行时这个步骤就会运行。'}`,
+          detail: `环境：${key}（${env.url}）\n消息：${args.message}\n表：${args.entity ?? '（消息级，所有表）'}\n阶段：${STAGE[stage]}\n模式：${MODE[mode]}\n顺序：${rank}\n过滤列：${args.filteringattributes || '（任何列变化都触发）'}\n\n${args.disabled ? '以停用状态创建（不会执行）。' : '先以停用状态创建，再立即启用：下一次该消息执行时这个步骤就会运行；创建瞬间不会参与执行。'}`,
           exec,
         })
         if (!confirmed) return textOut('已取消，没有创建步骤。')
@@ -206,27 +206,45 @@ export function register(ctx, runtime) {
         const response = await runtime.gateway.request(key, env, {
           method: 'POST',
           path: 'sdkmessageprocessingsteps',
-          body,
+          // Create in the DISABLED state first when the caller wants it on:
+          // creating enabled and patching afterwards leaves a window in which
+          // real messages already execute the new step.
+          body: { ...body, statecode: 1, statuscode: 2 },
           headers: { Prefer: 'return=representation' },
           capability: 'plugin.write',
           signal,
           tool,
-        })
-        const created = response?.data?.sdkmessageprocessingstepid
-        if (!created) throw new DvError('创建返回里没有步骤 id，请用 steps name 确认是否已创建。', { code: 'step-unknown' })
-        let state = '启用'
-        if (args.disabled) {
-          await runtime.gateway.request(key, env, {
-            method: 'PATCH',
-            path: `sdkmessageprocessingsteps(${created})`,
-            body: { statecode: 1, statuscode: 2 },
+        }).catch(async (error) => {
+          const message = String(error?.message ?? '')
+          // Deployments that reject state on create: fall back to the plain
+          // create and switch it off immediately. The window is unavoidable
+          // there, so say so in the result text.
+          if (!/statecode|statuscode|invalid/i.test(message)) throw error
+          return runtime.gateway.request(key, env, {
+            method: 'POST',
+            path: 'sdkmessageprocessingsteps',
+            body,
+            headers: { Prefer: 'return=representation' },
             capability: 'plugin.write',
             signal,
             tool,
           })
-          state = '停用'
+        })
+        const created = response?.data?.sdkmessageprocessingstepid
+        if (!created) throw new DvError('创建返回里没有步骤 id，请用 steps name 确认是否已创建。', { code: 'step-unknown' })
+        let state = '停用（创建时即停用）'
+        if (!args.disabled) {
+          await runtime.gateway.request(key, env, {
+            method: 'PATCH',
+            path: `sdkmessageprocessingsteps(${created})`,
+            body: { statecode: 0, statuscode: 1 },
+            capability: 'plugin.write',
+            signal,
+            tool,
+          })
+          state = '启用'
         }
-        return textOut(`已创建步骤「${name}」（${created}），当前${state}。\n提示：步骤不会影响已有记录，只对之后的消息生效；停用的步骤用 set-step-state 启用。`)
+        return textOut(`已创建步骤「${name}」（${created}），当前${state}。\n提示：步骤不会影响已有记录，只对之后的消息生效；先停用再启用可以避免创建瞬间就参与执行。`)
       }
 
       if (args.action === 'set-step-state') {

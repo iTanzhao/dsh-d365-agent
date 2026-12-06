@@ -14,6 +14,28 @@ import { clearMetaCache } from '../lib/meta-cache.js'
 import { textOut } from '../lib/tool-runtime.js'
 
 const ACTIONS = ['plan-add-attribute', 'plan-update-attribute', 'plan-add-options', 'plan-update-entity', 'plan-view-columns', 'plan-create-entity', 'plan-create-relationship', 'plan-delete-attribute', 'plan-delete-entity', 'list', 'show', 'execute', 'cancel', 'apply']
+/**
+ * Add/remove <attribute> rows for the view's own entity inside a fetchxml.
+ * Returns undefined when the xml has no entity block for that table.
+ */
+function updateFetchXmlAttributes(xml, entity, add, removed) {
+  if (!xml) return undefined
+  const match = xml.match(new RegExp(`<entity[^>]*name=["']${entity}["'][^>]*>`, 'i'))
+  if (!match) return undefined
+  const bodyStart = match.index + match[0].length
+  const end = xml.indexOf('</entity>', bodyStart)
+  if (end < 0) return undefined
+  let body = xml.slice(bodyStart, end)
+  for (const column of removed) {
+    body = body.replace(new RegExp(`\\s*<attribute\\s+name=["']${column}["'][^>]*/>`, 'gi'), '')
+  }
+  for (const column of add) {
+    if (new RegExp(`<attribute\\s+name=["']${column}["']`, 'i').test(body)) continue
+    body += `<attribute name="${column}" />`
+  }
+  return xml.slice(0, bodyStart) + body + xml.slice(end)
+}
+
 const TYPE_MAP = {
   string: { odata: 'StringAttributeMetadata', extra: (args) => ({ MaxLength: clamp(args.maxLength ?? 100, 1, 4000) }) },
   memo: { odata: 'MemoAttributeMetadata', extra: (args) => ({ MaxLength: clamp(args.maxLength ?? 2000, 1, 1048576) }) },
@@ -594,7 +616,7 @@ async function applyOp(runtime, ctx, key, env, op, signal, planId) {
       path: 'savedqueries',
       query: {
         $filter: `name eq '${escape(op.view)}' and returnedtypecode eq '${escape(op.entity)}'`,
-        $select: 'name,layoutxml,savedqueryid',
+        $select: 'name,layoutxml,fetchxml,savedqueryid',
       },
       capability: 'metadata.read',
       signal,
@@ -603,10 +625,15 @@ async function applyOp(runtime, ctx, key, env, op, signal, planId) {
     const view = response.data?.value?.[0]
     if (!view) throw new DvError(`找不到视图：${op.view}`, { code: 'not-found', hint: '用 dv_metadata_read resource=views 查看名称。' })
     const { xml, added, removed } = editViewColumns(view.layoutxml ?? '', op.entity, op.add ?? [], op.remove ?? [])
+    // layoutxml controls which cells are drawn; fetchxml controls what the query
+    // returns. A column added to only one of them renders empty or errors, so
+    // both are written together.
+    const fetchxml = updateFetchXmlAttributes(view.fetchxml ?? '', op.entity, added, removed)
+    const body = fetchxml ? { layoutxml: xml, fetchxml } : { layoutxml: xml }
     await gateway.request(key, env, {
       method: 'PATCH',
       path: `savedqueries(${view.savedqueryid})`,
-      body: { layoutxml: xml },
+      body,
       capability: 'metadata.write',
       signal,
       tool: 'dv_metadata_write',

@@ -95,6 +95,12 @@ function findRowsBlock(xml, sectionId) {
   const start = sectionId
     ? xml.indexOf(`id="${sectionId}"`)
     : -1
+  if (sectionId && start < 0) {
+    throw new DvError(`找不到 section ${sectionId}，不会退回第一个 section 乱加。`, {
+      code: 'bad-section',
+      hint: '用 dv_form action=show 看 tab/section 结构；或省略 section 参数加在第一个 section。',
+    })
+  }
   if (start >= 0) {
     const rowsStart = xml.indexOf('<rows>', start)
     const rowsEnd = xml.indexOf('</rows>', rowsStart)
@@ -158,10 +164,22 @@ function setLabel(xml, field, text) {
   const cellBodyEnd = xml.indexOf('</cell>', cellStart)
   if (cellBodyEnd < 0) throw new DvError('字段所在 cell 结构异常，无法改标签。', { code: 'bad-form' })
   const cellBody = xml.slice(cellOpenEnd + 1, cellBodyEnd)
-  const labelXml = `<labels><label description="${escapeXmlAttr(text)}" languagecode="1033" /></labels>`
+  // Relabeling in one language must not erase the other locales: keep every
+  // non-1033 label and replace (or add) only the 1033 entry.
+  const kept = []
+  for (const match of cellBody.matchAll(/<label\b[^>]*>/g)) {
+    const description = attr(match[0], 'description')
+    const languagecode = attr(match[0], 'languagecode') || '1033'
+    if (!description || languagecode === '1033') continue
+    kept.push({ description, languagecode })
+  }
+  const labelsXml = [
+    `<label description="${escapeXmlAttr(text)}" languagecode="1033" />`,
+    ...kept.map((item) => `<label description="${escapeXmlAttr(item.description)}" languagecode="${item.languagecode}" />`),
+  ].join('')
   const nextBody = /<labels>[\s\S]*?<\/labels>/.test(cellBody)
-    ? cellBody.replace(/<labels>[\s\S]*?<\/labels>/, labelXml)
-    : labelXml + cellBody
+    ? cellBody.replace(/<labels>[\s\S]*?<\/labels>/, `<labels>${labelsXml}</labels>`)
+    : `<labels>${labelsXml}</labels>` + cellBody
   if (!/\sid="/.test(cellTag)) cellTag = cellTag.replace(/>$/, ` id="{${randomUUID()}}">`)
   if (!/\slabelid="/.test(cellTag)) cellTag = cellTag.replace(/>$/, ` labelid="{${randomUUID()}}">`)
   return xml.slice(0, cellStart) + cellTag + nextBody + xml.slice(cellBodyEnd)
@@ -335,19 +353,21 @@ export function register(ctx, runtime) {
         const added = []
         const removed = []
         const relabeled = []
+        let already = []
         if (op === 'add') {
           const missing = fields.filter((field) => !attributes.has(field))
           if (missing.length) throw new DvError(`表上没有字段：${missing.join(', ')}`, { code: 'bad-args', hint: '先用 dv_metadata_read attributes 核对逻辑名。' })
-          const already = fields.filter((field) => present.has(field))
+          already = fields.filter((field) => present.has(field))
           for (const field of fields) {
             if (present.has(field)) continue
             xml = addField(xml, attributes, field, args.section)
             added.push(field)
           }
-          if (already.length) {
-            return textOut(`未修改：字段已在表单上（${already.join(', ')}）。`)
+          if (!added.length) {
+            return textOut(already.length
+              ? `未修改：字段已在表单上（${already.join(', ')}）。`
+              : '未修改：没有可加入的字段。')
           }
-          if (!added.length) return textOut('未修改：没有可加入的字段。')
         } else if (op === 'remove') {
           for (const field of fields) {
             if (!present.has(field)) continue
@@ -368,6 +388,9 @@ export function register(ctx, runtime) {
         if (xml === form.formxml) return textOut('未修改：没有任何变化。')
 
         const after = summarize(xml)
+        // Publishing is a second capability: check it before asking, not after
+        // the form was already patched (a late denial leaves a saved-but-unpublished form).
+        if (args.publish !== false) assertCapability(config.policy, key, 'solution.write')
         const confirmed = await runtime.confirm(ctx, exec, {
           header: '修改窗体',
           question: `修改「${form.name}」（${form.objecttypecode}）？`,
@@ -376,6 +399,7 @@ export function register(ctx, runtime) {
             `窗体：${form.name}（formid ${form.formid}）`,
             '',
             added.length ? `加入字段：${added.join(', ')}` : '',
+            already.length ? `已在表单上（未重复加）：${already.join(', ')}` : '',
             removed.length ? `移除字段：${removed.join(', ')}` : '',
             relabeled.length ? `改显示名：${relabeled.join(', ')}` : '',
             `字段数：${before.fields.length} → ${after.fields.length}`,

@@ -157,7 +157,6 @@
 | `plugin.write` | 插件注册 | 插件步骤、映像的增删改与启停 | 关 | 高 |
 | `ops.read` | 诊断与作业查看 | 跟踪日志、异步作业、健康度 | 开 | 低 |
 | `ops.write` | 作业控制 | 取消作业 | 关 | 中 |
-| `data.migrate` | 跨环境迁移 | 读源环境 + 写目标环境 | 关 | 高 |
 
 **不做内置环境分级**：不区分生产/测试，所有环境一视同仁；矩阵默认值只作初始填充（写类默认关），是否开启完全由使用者决定。
 
@@ -548,7 +547,7 @@ dsh-d365-agent/
 | 6 | 失败路径 | 关权限→`dv_write`；`dv_invoke FooBar`；篡改计划→execute | — | ✅（三类拒绝均无写入） |
 | 7 | 新建业务表 | `plan-create-entity` → 1:N / N:N 关系 → 删除级联 | metadata.write | ✅（临时表探针验证后删除） |
 | 8 | 给团队配角色 | `dv_query`(team) → `dv_security` | security.write | ⏳ 待第二轮 |
-| 9 | 跨环境搬数据 | 源 `dv_query` → 目标 `dv_write` | data.read/write/migrate | ⏳ `dv_import` 在 P1 |
+| 9 | 跨环境搬数据 | 源 `dv_query` → 目标 `dv_write` | data.read（源）+ data.write（目标） | ⏳ `dv_import` 在 P1 |
 | 10 | 排查插件/异步作业 | `dv_job` → `dv_diag` → `dv_query` | ops.read | ✅（读链路已验） |
 
 > **结论**：第一版 34 个原语覆盖日常操作的绝大多数；剩余缺口集中在「解决方案组件移除」「翻译 zip 导入导出」等平台限制项（见 §5.6 与 `docs/acceptance.md`）。

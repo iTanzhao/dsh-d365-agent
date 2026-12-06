@@ -302,7 +302,8 @@ export function register(ctx, runtime) {
           detail: `环境：${key}（${env.url}）
 现在：${before}
 之后：${rowLine(args.entity, args.column, canread === YES, cancreate === YES, canupdate === YES)}
-影响：该配置文件关联的用户/团队，在这张表该列上按新权限生效。`,
+影响：该配置文件关联的用户/团队，在这张表该列上按新权限生效。
+读明文（掩码）权限：${existing ? String(existing.canreadunmasked ?? 0) : '0'}（保持现状）`,
           exec,
         })
         if (!confirmed) return textOut('已取消，未改动权限。')
@@ -313,9 +314,10 @@ export function register(ctx, runtime) {
           canread,
           cancreate,
           canupdate,
-          // "Read unmasked" (encrypted columns) accepts 0/1/3, never 4; we do
-          // not grant unmasked reads from here — that stays a deliberate UI act.
-          canreadunmasked: 0,
+          // "Read unmasked" (encrypted columns) accepts 0/1/3, never 4. On an
+          // existing row keep whatever was set: editing read/create/update must
+          // not silently change how masked values are shown.
+          canreadunmasked: existing ? (existing.canreadunmasked ?? 0) : 0,
         }
         if (existing) {
           await request({

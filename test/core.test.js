@@ -37,7 +37,7 @@ test('environment override grants one class per environment', async () => {
 })
 
 test('fifteen operation classes are defined', () => {
-  assert.equal(CAPABILITIES.length, 16)
+  assert.equal(CAPABILITIES.length, 15)
 })
 
 test('unknown messages are refused, known ones are classified', () => {

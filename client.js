@@ -145,7 +145,6 @@ window.__ModuleLoader__.load({
         'cap.plugin.write': 'Register or change plug-in steps and images',
         'cap.ops.read': 'Read async jobs and diagnostics',
         'cap.ops.write': 'Control jobs (cancel, delete)',
-        'cap.data.migrate': 'Write records across environments',
         'cap.role.admin': 'Read role membership and privilege details',
         'plans.head.plan': 'Plan',
         'plans.head.kind': 'Kind',
@@ -282,7 +281,6 @@ window.__ModuleLoader__.load({
         'cap.plugin.write': '注册、修改插件步骤与映像',
         'cap.ops.read': '查看异步作业与诊断',
         'cap.ops.write': '作业控制（取消、删除）',
-        'cap.data.migrate': '跨环境写入记录',
         'cap.role.admin': '查看角色成员与权限明细',
         'plans.head.plan': '计划',
         'plans.head.kind': '类型',
@@ -322,7 +320,7 @@ window.__ModuleLoader__.load({
       'data.read', 'data.write', 'data.delete', 'data.access',
       'metadata.read', 'metadata.write', 'webresource.write',
       'solution.write', 'security.write', 'message.invoke',
-      'ops.read', 'ops.write', 'data.migrate',
+      'ops.read', 'ops.write',
     ]
     const GROUP_IDS = ['data', 'metadata', 'solution', 'security', 'message', 'automation', 'ext', 'ops']
 

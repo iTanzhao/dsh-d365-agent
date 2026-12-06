@@ -157,17 +157,46 @@ export function register(ctx, runtime) {
         if (args.cloud && !CLOUD_NAMES.includes(args.cloud)) {
           throw new DvError(`未知云：${args.cloud}`, { code: 'unknown-cloud', hint: `可用：${CLOUD_NAMES.join(' / ')}。` })
         }
-        const next = structuredClone(config)
-        next.environments[key] = nextEnv
-        if (args.defaultEnvironment || !next.defaultEnvironment) next.defaultEnvironment = key
-        await runtime.saveConfig(next)
+        // Saving an environment is a credential-and-address change: the next
+        // request will send the stored secret to whatever URL is on the row.
+        const sensitive = !config.environments[key]
+          || Boolean(args.url)
+          || args.tenantId !== undefined
+          || args.clientId !== undefined
+          || args.clientSecret !== undefined
+          || args.clearSecret
+        if (sensitive) {
+          const confirmed = await runtime.confirm(ctx, exec, {
+            header: `保存环境 ${key}`,
+            question: `保存环境 ${key}（${nextEnv.url}）？`,
+            detail: [
+              `环境：${key}`,
+              `地址：${nextEnv.url}`,
+              `租户：${nextEnv.tenantId ?? '（未设置）'}`,
+              `应用 ID：${nextEnv.clientId ?? '（未设置）'}`,
+              args.clientSecret ? '凭据：写入 secrets.json（0600）' : args.clearSecret ? '凭据：清除' : '凭据：不改动',
+              '',
+              '保存后，下一次请求会把凭据发到上面的地址；确认地址与应用属于同一个组织。',
+            ].join('\n'),
+          })
+          if (!confirmed) return textOut('已取消，环境未改动。')
+        }
+        const saved = await runtime.updateConfig((next) => {
+          const freshPrevious = next.environments[key] ?? {}
+          next.environments[key] = {
+            ...freshPrevious,
+            ...nextEnv,
+            label: nextEnv.label ?? freshPrevious.label ?? key,
+          }
+          if (args.defaultEnvironment || !next.defaultEnvironment) next.defaultEnvironment = key
+        })
         if (args.clientSecret !== undefined || args.clearSecret) {
           await saveEnvironmentSecrets(runtime.dataDir, key, {
             clientSecret: args.clearSecret ? null : args.clientSecret,
           })
           invalidateToken(runtime, key)
         }
-        return textOut(`已保存环境 ${key}。\n${await describeEnv(runtime, next, key, nextEnv)}\n凭据存放：${args.clientSecret ? 'secrets.json（0600）' : '未改动'}`)
+        return textOut(`已保存环境 ${key}。\n${await describeEnv(runtime, saved, key, saved.environments[key])}\n凭据存放：${args.clientSecret ? 'secrets.json（0600）' : '未改动'}`)
       }
 
       if (args.action === 'remove') {
@@ -180,10 +209,13 @@ export function register(ctx, runtime) {
           detail: '会一并删除本机保存的凭据，并作废该环境尚未执行的计划；执行中的计划保留，由你到设置页核对。',
         })
         if (!confirmed) return textOut('已取消，环境未改动。')
-        const next = structuredClone(config)
-        delete next.environments[key]
-        if (next.defaultEnvironment === key) next.defaultEnvironment = Object.keys(next.environments)[0] ?? ''
-        await runtime.saveConfig(next)
+        await runtime.updateConfig((next) => {
+          if (!next.environments[key]) {
+            throw new DvError(`环境 ${key} 已不存在。`, { code: 'environment-not-configured' })
+          }
+          delete next.environments[key]
+          if (next.defaultEnvironment === key) next.defaultEnvironment = Object.keys(next.environments)[0] ?? ''
+        })
         // Same cleanup the settings page does: a removed environment must not
         // leave its secret behind, nor a pending plan that still names it.
         const cleared = await removeEnvironmentSecrets(runtime.dataDir, key)

@@ -159,6 +159,9 @@ export function register(ctx, runtime) {
         },
       }
 
+      // Same for translation: publish is a separate grant; a late denial would
+      // leave the label written but invisible to users.
+      if (args.publish !== false) assertCapability(config.policy, key, 'solution.write')
       const confirmed = await runtime.confirm(ctx, exec, {
         header: '修改本地化标签',
         question: `把 ${what} 在 ${language} 的显示名改为「${args.label}」？`,
