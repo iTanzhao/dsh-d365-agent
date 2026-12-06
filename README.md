@@ -42,9 +42,9 @@ Plugin code (`index.js`, `tools/`, `lib/`) is **not hot-reloaded**: restart DSH 
 dv_env action=save environment=dev url=https://contoso-dev.crm5.dynamics.com tenantId=<tenant-id> clientId=<app-id> clientSecret=<secret>
 dv_env action=check environment=dev
 dv_env action=permissions environment=dev
-dv_env action=set-permission environment=dev capability=data.write enabled=true
 ```
 
+- Capabilities are toggled **in the settings page** (Plugins → D365 Agent → Plugin settings); there is no `set-permission` tool — `dv_env action=permissions` only reports the current matrix.
 - Default on: `data.read`, `metadata.read`, `ops.read`.
 - Default off: every write class — `data.write`, `data.delete`, `data.access`, `metadata.write`, `webresource.write`, `solution.write`, `security.write`, `message.invoke`, `workflow.write`, `plugin.write`, `ops.write` — plus `role.admin`, which `dv_security` reads need.
 - Migration is a composition, not a class: moving records between environments is `data.read` on the source plus `data.write` on the target. No runtime check can reliably tell a migration apart from ordinary reads and writes, so the matrix does not offer a switch it could not enforce.
@@ -142,8 +142,9 @@ Writing your own skill (file format, quality checklist, private-skill placement,
 
 - FormXml: `dv_form` edits fields on the **main form** only (add/remove/relabel). Custom sub-forms, multi-column layout and designer-level work stay in the browser.
 - No N:N data migration; no cloud-flow editing, SSRS reports, backup/restore or environment lifecycle (PPAC).
-- No ribbon diff, site map or chart/dashboard writes; no column type change; no auto-number or alternate keys — those steps belong to the UI or a solution. Column/table deletion and plug-in assembly upload exist as plan + confirm actions (`plan-delete-attribute`, `plan-delete-entity`, `upload-assembly`).
-- Deletes are final once confirmed; `dv_delete action=restore` can bring back soft-deleted records that are still inside the recycle bin window, but nothing promises that window is long enough.
+- No ribbon diff, site map or chart/dashboard writes; no column type change; no auto-number or alternate keys — those steps belong to the UI or a solution. Column/table deletion exists as plan + confirm actions (`plan-delete-attribute`, `plan-delete-entity`); uploading a plug-in assembly is **not** supported — publish it through the UI or a solution.
+- Deletes are final once confirmed; there is no restore action — a soft-deleted row only comes back if something else (the UI) restores it inside the recycle-bin window, and nothing promises that window is long enough.
+- Import is asynchronous: the tool returns the `ImportJobId` when the service provides it; follow it with `dv_job action=get id=<ImportJobId>` (otherwise `dv_job action=list type=203 state=all` finds the latest job).
 - The direct-access guard catches common tool arguments that point at an org URL; a hand-written `curl` can still bypass it. It is accident prevention, not an enforceable boundary — if you need a guarantee, put host-level egress rules or a network policy around the harness as well.
 - `dv_invoke` is an escape hatch, not a master key: unknown messages are refused by `message-unclassified`.
 - `dv_webresource action=preview` never renders inside the chat: it writes one local file whose resource runs in `sandbox="allow-scripts"` (opaque origin) with a CSP that blocks every external request, form, popup and top-level navigation; 256 KB cap, HTML only, one confirmation each time. Opening that file is the user's decision, and its scripts stay unable to reach the DSH page or the network.

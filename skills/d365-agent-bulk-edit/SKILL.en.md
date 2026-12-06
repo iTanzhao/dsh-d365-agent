@@ -29,7 +29,7 @@ Handles 20+ homogeneous edits and conditional deletes. For a single record use `
 3. Plan: updates via `dv_write action=plan-batch`, `records=[{id, values}]`, max 1000 per batch. Deletes via `dv_delete action=plan-filter` (same filter, `max` defaults to 5000); the plan returns the count plus 10 sample ids.
 4. Wait for confirmation: state row count, target columns, 3 old→new samples, error policy, and whether cascades apply. Only then `action=execute`.
 5. Execute with the returned `planId`; record the planId and the failure detail.
-6. Failures with `onError=continue`: read each error — required field, option value out of range, lookup target missing, plug-in exception. Four causes, four fixes; never just "run it again".
+6. Failures: the default is `onError=abort` (stop at the first failure); pass `onError=continue` explicitly to run the whole batch. Read each error — required field, option value out of range, lookup target missing, plug-in exception. Four causes, four fixes.
 
 ## Verify
 
@@ -48,4 +48,4 @@ Handles 20+ homogeneous edits and conditional deletes. For a single record use `
 
 ## Inputs
 
-`environment`, `entity`, selection (`filter` or `fetchxml`), columns and new values, batch size (≤1000), `onError`, and whether cascade deletes are acceptable.
+`environment`, `entity`, selection (`filter` or `fetchxml`), columns and new values, batch size (≤1000), `onError` (default abort), and whether cascade deletes are acceptable.

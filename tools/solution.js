@@ -27,7 +27,8 @@ export function register(ctx, runtime) {
     description:
       'Work with solutions: list/show, create/update, add components, publish (PublishAllXml or scoped PublishXml), '
       + 'export/import. Writes need `solution.write`. Removing components is not supported (deliberate: it cannot be '
-      + 'undone in the target environment). Published changes reach end users immediately — confirm the scope.',
+      + 'undone in the target environment). Published changes reach end users immediately — confirm the scope. '
+      + 'Imports return the ImportJobId when the service provides it — follow it with `dv_job`.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -373,7 +374,18 @@ export function register(ctx, runtime) {
           signal,
           tool: 'dv_solution',
         })
-        return textOut(`已提交导入（HTTP ${response.status}）。大解决方案可能异步处理，请用导入作业记录确认结果。`)
+        const jobId = response.data?.ImportJobId ?? response.data?.importjobid ?? ''
+        if (jobId) {
+          return textOut(
+            `已提交导入（HTTP ${response.status}），导入作业 ${jobId}。`
+            + `\n用 dv_job action=get id=${jobId} 看结果；失败时读 error 文本。`
+            + '\n大解决方案可能异步处理，作业完成前不要重复导入。',
+          )
+        }
+        return textOut(
+          `已提交导入（HTTP ${response.status}），但响应里没有 ImportJobId。`
+          + '\n用 dv_job action=list type=203 state=all 找最近一条导入作业，再用 action=get 看结果。',
+        )
       }
 
       if (args.action === 'cancel') {

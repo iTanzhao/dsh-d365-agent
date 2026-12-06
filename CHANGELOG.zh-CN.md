@@ -2,6 +2,16 @@
 
 # 变更记录
 
+## 0.6.4 — 2026-12-06
+
+### 修复
+
+- 技能与 README 改成工具的真实契约：视图口径是 `dv_query action=query view=…`，批量写默认 `onError=abort`，托管包
+  导出用 `managed=true`，回滚说明讲清楚"重新导入能带回什么、带不回什么"。
+- `dv_solution action=import` 在服务返回 `ImportJobId` 时把它带出来，并提示用 `dv_job action=get` 跟进；README
+  不再写不存在的 `set-permission`、`upload-assembly`、`restore` 动作。
+- 安全审查技能写明工具"能回答/不能回答"的边界：直接角色与 `AccessRights` 掩码可以，团队继承与访问来源归因不行。
+
 ## 未发布
 
 ### 修复

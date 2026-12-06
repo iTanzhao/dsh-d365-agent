@@ -2,6 +2,18 @@
 
 # Changelog
 
+## 0.6.4 — 2026-12-06
+
+### Fixed
+
+- Skills and README now match the tools they describe: view definitions are `dv_query action=query view=…`, batch
+  writes default to `onError=abort`, managed exports use `managed=true`, and rollback guidance states what a re-import
+  can and cannot undo.
+- `dv_solution action=import` returns the `ImportJobId` when the service provides it and points at `dv_job action=get`;
+  the README no longer advertises `set-permission`, `upload-assembly` or `restore` actions that do not exist.
+- The security-review skill states what the tools can and cannot answer: direct roles and `AccessRights` masks, but no
+  team inheritance and no access-source attribution.
+
 ## Unreleased
 
 ### Fixed

@@ -25,9 +25,9 @@ This skill moves and publishes solution packages only; moving business records i
 ## Steps
 
 1. Structural drift (optional): `dv_diff action=compare source=<dev> target=<sit> entity=<comma list>` for type/required/length/option drift. The goal is "the package lands cleanly", not "both sides identical".
-2. Export: `dv_solution action=export solution=<unique name> file=<path>.zip`. This plug-in exports an **unmanaged** package (Managed=false); managed packages belong to the UI or a pipeline. Export needs the `solution.write` capability.
+2. Export: `dv_solution action=export solution=<unique name> file=<path>.zip`. Unmanaged by default; pass `managed=true` for a managed package (it lands in the target's managed layer). Export needs the `solution.write` capability.
 3. Import: `dv_solution action=import file=<path>.zip overwrite=false`. `overwrite=true` clobbers unmanaged customisations in the target — leave it off unless the user explicitly asks and a backup exists.
-4. Follow the job: import is submitted asynchronously. Keep the returned import job id and poll `dv_job action=list type=203 state=all` or `action=get`; read `error` on failure.
+4. Follow the job: import is submitted asynchronously and the tool returns the `ImportJobId` when the service provides it (otherwise find the latest one with `dv_job action=list type=203 state=all`); then `dv_job action=get id=<ImportJobId>` and read `error` on failure.
 5. Publish: `dv_solution action=publish entities=["account","new_x"]` publishes exactly those entities. `publishAll=true` is an organisation-wide publish — only on explicit request.
 6. Verify: re-run `dv_diff`; `dv_query` sample the key tables; `dv_metadata_read` confirm the new columns, views and forms.
 
@@ -42,7 +42,7 @@ This skill moves and publishes solution packages only; moving business records i
 
 - Three common import failures: missing dependency (another solution was not installed first), missing option value, managed-layer conflict. Work from the job `error`, add the dependency, retry. Never force `overwrite=true` to get past it.
 - 16 MB limit: larger packages must be imported in the UI; the tool rejects them.
-- Rollback: re-import the previous zip, so keep every export and name it with the version. Managed solutions cannot be deleted by this plug-in — a person must do that.
+- Rollback: re-importing the previous zip only restores **what that package contained**; it does not delete components added later, and it does not restore data or overwritten hand edits. A real rollback needs those components removed and the data restored separately. Managed solutions cannot be deleted by this plug-in — a person must do that.
 - Publishing is immediately visible to every user: state the blast radius (which entities, who sees the change) before executing.
 - An import overwrites unmanaged customisations and the target's hand edits cannot be recovered — that is why `overwrite` defaults to false.
 

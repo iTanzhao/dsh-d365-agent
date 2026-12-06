@@ -42,9 +42,9 @@ plugin_manager install_bundle target=<本仓库所在路径>
 dv_env action=save environment=dev url=https://contoso-dev.crm5.dynamics.com tenantId=<tenant-id> clientId=<app-id> clientSecret=<secret>
 dv_env action=check environment=dev
 dv_env action=permissions environment=dev
-dv_env action=set-permission environment=dev capability=data.write enabled=true
 ```
 
+- 能力只在**设置页**（插件 → D365 Agent → 插件设置页）开/关；没有 `set-permission` 动作，`dv_env action=permissions` 只读展示当前矩阵。
 - 默认开启：`data.read`、`metadata.read`、`ops.read`。
 - 默认关闭：所有写类——`data.write`、`data.delete`、`data.access`、`metadata.write`、`webresource.write`、`solution.write`、`security.write`、`message.invoke`、`workflow.write`、`plugin.write`、`ops.write`；另外 `role.admin`（查看角色成员与权限明细）也默认关闭，`dv_security` 的读取要先开它。
 - 迁移是"组合"而不是一个开关：跨环境搬记录 = 源端 `data.read` + 目标端 `data.write`。运行时无法可靠区分"迁移"和"普通读写"，所以矩阵里不再放一个拦不住的 `data.migrate`。
@@ -142,8 +142,9 @@ dv_env action=set-permission environment=dev capability=data.write enabled=true
 
 - 窗体：`dv_form` 只改**主窗体**的字段（加/删/改显示名），自定义子窗体、分栏布局、设计器级操作仍在浏览器里做。
 - 不做 N:N 数据迁移；不做云流编辑、SSRS 报表、备份恢复、环境生命周期（PPAC）。
-- 没有 ribbon diff、站点地图、图表/仪表板的写入口；不改列类型、不配自动编号、不建备用键——这些在 UI 或解决方案里做。删列/删表与插件程序集上传已支持为「计划 + 确认」动作（`plan-delete-attribute`、`plan-delete-entity`、`upload-assembly`）。
-- 删除确认后即最终；`dv_delete action=restore` 能还原仍在回收站窗口内的软删除记录，但没人保证窗口有多长。
+- 没有 ribbon diff、站点地图、图表/仪表板的写入口；不改列类型、不配自动编号、不建备用键——这些在 UI 或解决方案里做。删列/删表支持为「计划 + 确认」动作（`plan-delete-attribute`、`plan-delete-entity`）；插件程序集上传**不支持**，请走 UI 或解决方案。
+- 删除确认后即最终；**没有 restore 动作**——软删除记录只有在回收站窗口内由别的入口（UI）还原才可能回来，且没人保证窗口有多长。
+- 导入是异步的：服务返回 `ImportJobId` 时工具会带出来，用 `dv_job action=get id=<ImportJobId>` 跟结果；没带就用 `dv_job action=list type=203 state=all` 找最近一条。
 - 直连拦截能识别把 org URL 当参数传的常见形态；手写 `curl` 仍可绕过。网关不是网络边界。
 - `dv_invoke` 是逃生口不是万能钥匙：未登记消息按 `message-unclassified` 拒绝。
 - `dv_webresource action=preview` 不在聊天里渲染：它只写一个本地文件，资源跑在 `sandbox="allow-scripts"`（opaque origin）的 iframe 里，CSP 禁止一切外部请求、表单、弹窗与顶层跳转；上限 256KB、仅 HTML、每次都要确认。是否打开这个文件由你决定，其中的脚本也碰不到 DSH 页面和网络。

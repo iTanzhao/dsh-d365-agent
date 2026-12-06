@@ -25,9 +25,9 @@ description: "把一个环境的定制搬到另一个环境：导入预演、导
 ## 步骤
 
 1. 结构差异（按需）：`dv_diff` `action=compare` `source=<dev>` `target=<sit>` `entity=<逗号分隔的表>`，看列类型/必填/长度/选项值漂移。目标是"包能干净落地"，不是"两边完全一样"。
-2. 导出：`dv_solution` `action=export` `solution=<唯一名>` `file=<路径>.zip`。本插件导出的是**非托管**包（Managed=false），要托管包得在 UI 或流水线里做。导出需要 `solution.write` 能力。
+2. 导出：`dv_solution` `action=export` `solution=<唯一名>` `file=<路径>.zip`。默认导出**非托管**包；加 `managed=true` 导出托管包（托管包只会落到目标环境的托管层）。导出需要 `solution.write` 能力。
 3. 导入：`dv_solution` `action=import` `file=<路径>.zip` `overwrite=false`。`overwrite=true` 会覆盖目标环境的未托管自定义，默认不要开，除非用户明确要求且有备份。
-4. 跟作业：导入是异步提交。记下返回的导入作业 id，用 `dv_job` `action=list` `type=203` `state=all` 或 `action=get` 看结果；失败就读 `error` 文本。
+4. 跟作业：导入是异步提交，工具会把响应里的 `ImportJobId` 带回来（响应没带时先用 `dv_job action=list type=203 state=all` 找最近一条）；再用 `dv_job action=get id=<ImportJobId>` 看结果，失败读 `error` 文本。
 5. 发布会话里的"发布"：`dv_solution` `action=publish` `entities=["account","new_x"]` 按实体精确发布；`publishAll=true` 是全环境全量发布，只在用户明确要求时用。
 6. 验证：`dv_diff` 复查结构；`dv_query` 抽样关键表可读；`dv_metadata_read` 复读新列、新视图、新表单是否到位。
 
@@ -42,7 +42,7 @@ description: "把一个环境的定制搬到另一个环境：导入预演、导
 
 - 导入失败常见三类：缺依赖（另一个解决方案没先装）、缺选项值（值不在目标环境选项集里）、托管层冲突。按 job 的 `error` 定位，补依赖后重试；不要用 `overwrite=true` 硬盖。
 - 16MB 上限：超过就在 UI 导入，本插件会直接拒绝。
-- 回滚：重新导入上一版 zip（所以每次导出都保留，命名带版本号）；托管解决方案本插件不能删除，删除只能由人来做。
+- 回滚：重新导入上一版 zip 只能把**旧包内的意图内容**带回去；它不会删除后来新增的组件，也不会恢复数据或被覆盖的手工改动。真正回滚需要人工清理新增组件并另行恢复数据；托管解决方案本插件不能删除，只能由人来做。
 - 发布是全环境可见动作：执行前必须说明影响范围（哪些实体、哪些用户会立刻看到）。
 - 导入会覆盖未托管自定义，且覆盖后目标环境的手工改动无法找回；这是把 `overwrite` 默认设为 false 的原因。
 

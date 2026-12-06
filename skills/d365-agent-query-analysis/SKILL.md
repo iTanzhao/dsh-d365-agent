@@ -28,7 +28,7 @@ description: "把业务问题变成可执行查询：OData 过滤、FetchXML 关
 3. 分布用 `dv_query` `action=group` `field=<列>`：看每个取值有多少条，返回值最多 500 组。
 4. 关联查询用 FetchXML：`<link-entity name="account" from="accountid" to="parentaccountid" alias="p">`，`alias` 必须给且唯一，否则列冲突；结果列用 `alias.列名` 引用。
 5. 聚合用 FetchXML `aggregate="true"`：给 `<attribute name="estimatedvalue" alias="total" aggregate="sum"/>`，group 用 `<attribute name="statecode" alias="state" groupby="true"/>`；聚合查询不要再加 `orderby` 之外的排序假设。
-6. 视图口径：`dv_query` `action=view` `view="<视图名>"` `entity=<表>`。它直接执行组织保存的 FetchXML，包含视图自己的筛选和排序；这是回答"视图里为什么是这个数"的唯一可信方式。
+6. 视图口径：`dv_query` `action=query` `view="<视图名>"` `entity=<表>`（`view` 是参数，不是 action）。它直接执行组织保存的 FetchXML，包含视图自己的筛选和排序；这是回答"视图里为什么是这个数"的唯一可信方式。
 7. 导出：`dv_import` `action=export` `entity=<表>` `select=...` `filter=...` `top=...` 生成 CSV；大结果集先 count，再决定 top 与分段。
 8. 交叉验证：`count` 与同条件 `fetchxml`（非聚合）的实际行数对不上，通常是权限范围、视图自带 top、或 link-entity 放大了行数。
 

@@ -31,7 +31,7 @@ description: "按条件批量改数或批量删除记录：先计数抽样、留
    - 删除用 `dv_delete` `action=plan-filter`，同一 `filter`，`max` 默认 5000；计划会返回条数和 10 个样例 id。
 4. 等确认：把「条数、目标列、旧值→新值样例 3 条、失败策略、是否级联删除」写清楚，用户确认后才 `action=execute`。
 5. 执行：`dv_write` / `dv_delete` 的 `action=execute` + `planId`；记录 planId 与失败明细。
-6. 失败处理：`onError=continue` 时逐条读错误码——必填缺失、选项值越界、lookup 指向不存在、插件抛异常，四类原因对应四种修法，不要笼统地"再跑一遍"。
+6. 失败处理：默认 `onError=abort`（首条失败即停），需要批量跑完时显式传 `onError=continue`；逐条读错误码——必填缺失、选项值越界、lookup 指向不存在、插件抛异常，四类原因对应四种修法。
 
 ## 成功校验
 
@@ -50,4 +50,4 @@ description: "按条件批量改数或批量删除记录：先计数抽样、留
 
 ## 参数
 
-`environment`、`entity`、筛选方式（`filter` 或 `fetchxml`）、要改的列与新值规则、单批条数（≤1000）、`onError`（默认 continue）、删除时是否接受级联影响。
+`environment`、`entity`、筛选方式（`filter` 或 `fetchxml`）、要改的列与新值规则、单批条数（≤1000）、`onError`（默认 abort）、删除时是否接受级联影响。

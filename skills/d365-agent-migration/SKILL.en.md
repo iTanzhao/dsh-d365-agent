@@ -17,13 +17,13 @@ Align the structure first, then move the data; never start by writing to the tar
 
 - Use `dv_query action=query select=...` and select only the columns needed; confirm the size first with `action=count`.
 - Excluded by default: audit and computed columns such as `createdon`, `modifiedon`, `createdby`, `modifiedby`, `*_base`.
-- When keeping primary key GUIDs, an existing record with the same GUID on the target is handled by the conflict strategy (overwrite/skip/error); decide the semantics up front.
+- When keeping primary key GUIDs, an existing record with the same GUID **fails on the primary key** (there is no automatic overwrite/skip): use `action=upsert` to overwrite, or drop the ids that already exist and say so in the plan.
 
 ## 3. Writing in batches
 
 1. `dv_write action=plan-batch`, at most 1000 records per batch; watch single-record size for large fields/long text.
-2. The plan shows a preview of the first few records; confirm the batch count, conflict strategy and missing-lookup strategy with the user.
-3. `action=execute`; with the default `onError=continue` errors are reported per record — reconcile the success/failure counts at the end.
+2. The plan shows a preview of the first few records; confirm the batch count, how existing ids are handled, and the missing-lookup strategy with the user.
+3. `action=execute`; the default is **`onError=abort`** (stop at the first failure) — pass `onError=continue` explicitly to run the whole batch, then reconcile counts.
 4. Do not scramble parent-child records: parents before children; amount/rollup columns may be recalculated — verify after migration.
 
 ## 4. Verification

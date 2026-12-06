@@ -28,7 +28,7 @@ Read-only: use queries and counts to establish the size and shape of a problem b
 3. Distributions: `dv_query action=group field=<column>`; up to 500 groups per call.
 4. Joins via FetchXML: `<link-entity name="account" from="accountid" to="parentaccountid" alias="p">`. The `alias` is mandatory and must be unique, otherwise columns collide; reference output columns as `alias.column`.
 5. Aggregates via FetchXML `aggregate="true"`: `<attribute name="estimatedvalue" alias="total" aggregate="sum"/>`, grouping with `<attribute name="statecode" alias="state" groupby="true"/>`.
-6. View definition: `dv_query action=view view="<view name>" entity=<table>` executes the saved FetchXML including its own filter and sort. This is the only trustworthy answer to "why is the view count this number".
+6. View definition: `dv_query action=query view="<view name>" entity=<table>` (`view` is a parameter, not an action) executes the saved FetchXML including its own filter and sort. This is the only trustworthy answer to "why is the view count this number".
 7. Export: `dv_import action=export entity=<table> select=... filter=... top=...` writes a CSV. Count first, then choose top and segmentation.
 8. Cross-check: when `count` and a non-aggregate fetchxml disagree, suspect role scope, a view-level top, or a link-entity fan-out.
 
