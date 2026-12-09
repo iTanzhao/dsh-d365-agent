@@ -2,6 +2,24 @@
 
 # 变更记录
 
+## 0.6.7 — 2026-12-09
+
+### 修复
+
+- 0.6.6 的 npm 包里 `package.json`、`index.js`、`tools/write.js`、`README.md` 带了 UTF-8 BOM。DSH 用 `JSON.parse`
+  校验安装包，BOM 会让它直接抛 `SyntaxError: Unexpected token '\uFEFF' ... is not valid JSON`，所以 0.6.6
+  根本装不上。0.6.7 已清除 BOM。
+
+### 新增
+
+- `test/encoding.test.js`：任何会被打进包的文件以 `EF BB BF` 开头时测试失败，并复查
+  `package.json` 以 `{` 开头且能 `JSON.parse`。
+
+### 说明
+
+- 请装 0.6.7，不要装 0.6.6。0.6.6 在 registry 上不可修改，用
+  `npm deprecate dsh-d365-agent@0.6.6 "Contains a UTF-8 BOM; install 0.6.7"` 标记废弃。
+
 ## 0.6.6 — 2026-12-09
 
 ### 新增

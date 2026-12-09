@@ -1,6 +1,6 @@
-﻿{
+{
   "name": "dsh-d365-agent",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "type": "module",
   "description": "Dataverse agent toolkit for DSH: one gated data path, plan-before-write, and Markdown skills for repeatable D365 work.",
   "license": "MIT",
@@ -11,7 +11,7 @@
     "url": "https://github.com/iTanzhao/dsh-d365-agent"
   },
   "scripts": {
-    "test": "node --test test/core.test.js test/tools.test.js test/confirm.test.js test/auth.test.js test/compare.test.js test/plans.test.js test/entity-set.test.js test/batch.test.js test/hardening.test.js test/write-batch.test.js test/preview.test.js test/security-entities.test.js test/batch-integrity.test.js test/delete-filter.test.js test/bugfixes.test.js test/property-names.test.js test/extension.test.js",
+    "test": "node --test",
     "lint": "node --check index.js"
   },
   "exports": {

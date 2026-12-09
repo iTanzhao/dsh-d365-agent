@@ -1,4 +1,4 @@
-﻿/**
+/**
  * `dsh-d365-agent` — Dataverse tooling for DSH.
  *
  * Thirty-one tools, one gated data path:

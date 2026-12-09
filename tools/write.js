@@ -1,4 +1,4 @@
-﻿/**
+/**
  * `dv_write` — create, update, upsert, associate, and plan-then-execute batch.
  *
  * Single-record actions ask for confirmation on the card that carries the exact

@@ -2,6 +2,24 @@
 
 # Changelog
 
+## 0.6.7 — 2026-12-09
+
+### Fixed
+
+- The 0.6.6 npm tarball shipped a UTF-8 BOM on `package.json`, `index.js`, `tools/write.js` and `README.md`. DSH
+  validates a bundle by reading `package.json` with `JSON.parse`, which refuses the BOM (`SyntaxError: Unexpected
+  token '\uFEFF' ... is not valid JSON`), so 0.6.6 could not be installed at all. The bytes are gone in 0.6.7.
+
+### Added
+
+- `test/encoding.test.js`: the suite now fails when any file that would be packed starts with `EF BB BF`, and
+  re-checks that `package.json` starts with `{` and survives `JSON.parse`.
+
+### Notes
+
+- Install 0.6.7, not 0.6.6. 0.6.6 is immutable on the registry; mark it deprecated with
+  `npm deprecate dsh-d365-agent@0.6.6 "Contains a UTF-8 BOM; install 0.6.7"`.
+
 ## 0.6.6 — 2026-12-09
 
 ### Fixed
