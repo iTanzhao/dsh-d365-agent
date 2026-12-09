@@ -1,10 +1,10 @@
-# d365-agent
+﻿# d365-agent
 
 **English** · [简体中文](README.zh-CN.md)
 
 A DeepSeek Harness (DSH) plugin for Dynamics 365 / Dataverse: **34 gated primitives**, Markdown **skills** for the workflows, and a local settings page. Every call goes through one gateway, and every write is *plan → confirm → execute*.
 
-Status: **alpha 0.6.5**. See [CHANGELOG.md](CHANGELOG.md).
+Status: **alpha 0.6.6**. See [CHANGELOG.md](CHANGELOG.md).
 
 - Architecture: [docs/architecture.md](docs/architecture.md)
 - Acceptance run: [docs/acceptance.md](docs/acceptance.md)
@@ -60,7 +60,7 @@ model → dv_* tool → gateway (environment → capability → confirmation →
 
 - **Environment gate**: the environment must be registered and its credential resolvable.
 - **Capability gate**: the tool is mapped to one of 15 capability classes; the environment must allow that class.
-- **Confirmation gate**: write tools first return a plan (target, count, old → new values, impact); the user confirms; the plan executes once and expires after 10 minutes.
+- **Confirmation gate**: write tools first return a plan (target, count, old → new values, impact); the user confirms; the plan executes once and expires after 10 minutes. Batch writes can pass `executeNow=true` to plan and confirm on a single card (the preview is identical to the two-step card), and a plan approved near its expiry is renewed once.
 - **Audit**: every call records who, which environment, which tool, and the outcome.
 
 Skill files are plain text: they can only produce instructions, they cannot add tools, call Dataverse, or read credentials.
@@ -73,18 +73,18 @@ Skill files are plain text: they can only produce instructions, they cannot add 
 | `dv_whoami` | data.read | Who am I, which org, which roles |
 | `dv_search` | data.read | Organization-wide full-text search (relevance search must be enabled) |
 | `dv_org` | data.read | Organization identity and common settings (read-only) |
-| `dv_query` | data.read | Query / count / group / FetchXML / paging |
+| `dv_query` | data.read | Query / count / group (multi-column, count/sum/avg/min/max) / FetchXML / paging |
 | `dv_write` | data.write | Create / update / upsert / associate / batch |
 | `dv_delete` | data.delete | Delete by GUIDs, or by filter via a previewed plan (cascade follows relationship settings) |
 | `dv_access` | data.access | Share, modify share, revoke, change owner |
 | `dv_state` | data.write | Win / lose / close / reopen opportunities, quotes, orders, incidents |
-| `dv_metadata_read` | metadata.read | Tables, columns, forms, views, option sets, relationships |
-| `dv_metadata_write` | metadata.write | Columns, option values, tables, relationships, view columns (planned + published) |
-| `dv_view` | metadata.write (+ solution.write to publish) | System views: create / update (rename, add/remove columns) / delete; publishes by default |
-| `dv_form` | metadata.write (+ solution.write to publish) | Main form FormXml: list / show / add field / remove field / relabel; publishes by default |
+| `dv_metadata_read` | metadata.read | Tables, columns, forms, views, option sets, relationships, keys, custom APIs, dependencies |
+| `dv_metadata_write` | metadata.write | Columns, option values, tables, relationships, alternate keys, custom APIs, view columns (planned + published) |
+| `dv_view` | metadata.write (+ solution.write to publish) | System views: create / update (rename, add/remove columns, filter, order-by) / delete; publishes by default |
+| `dv_form` | metadata.write (+ solution.write to publish) | Main form FormXml: list / show / add field / remove field / relabel / add tab or section; publishes by default |
 | `dv_webresource` | webresource.write (preview reads: webresource.read) | Create / update web resources; `preview` writes a sandboxed local HTML preview |
 | `dv_translate` | metadata.read / metadata.write | Localized display names by language, then publish |
-| `dv_solution` | solution.write | Solutions, components, publish, export / import |
+| `dv_solution` | solution.write | Solutions, components, publishers, patches (create / promote), publish, export / import |
 | `dv_security` | security.write (reads: role.admin) | Roles, teams, members, privileges |
 | `dv_invoke` | per-message mapping | Single-message escape hatch; unregistered messages are refused |
 | `dv_duplicate` | data.read / data.write | Duplicate rules, duplicate check, merge |
@@ -116,7 +116,7 @@ Core workflows:
 - `d365-agent-metadata-compare` — compare two environments and produce a difference table with risk notes.
 - `d365-agent-migration` — move records between environments: align structure first, migrate in batches, sample-verify.
 
-Day-to-day operations and governance (why they are split this way and what is deliberately left out: [docs/xrmtoolbox-skills.md](docs/xrmtoolbox-skills.md)):
+Day-to-day operations and governance (why they are split this way and what is deliberately left out):
 
 - `d365-agent-bulk-edit` — bulk update / bulk delete: count and sample → snapshot old values → batched plan → execute and reconcile failures.
 - `d365-agent-query-analysis` — queries and data profiling: OData, FetchXML joins and aggregates, counting by a view's own definition.

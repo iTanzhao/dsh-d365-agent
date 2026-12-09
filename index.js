@@ -1,4 +1,4 @@
-/**
+﻿/**
  * `dsh-d365-agent` — Dataverse tooling for DSH.
  *
  * Thirty-one tools, one gated data path:
@@ -22,11 +22,11 @@
  *   dv_job              system jobs (asyncoperations): list, inspect, cancel
  *   dv_diag             plug-in trace logs and failed-job summary
  *   dv_audit            audit trail: who changed what, old → new per column
- *   dv_view             create / edit (rename, add/remove columns) / delete system views
+ *   dv_view             create / edit (rename, columns, filter, order-by) / delete system views
  *   dv_workflow         classic workflows / business rules / actions: list, show with triggers
  *   dv_pluginreg        plug-in assemblies, types, steps, images (read only)
  *   dv_import           CSV import via the platform engine (plan → parse → transform → import), CSV export
- *   dv_form             main form FormXml: list / show / add field / remove field / relabel, publish
+ *   dv_form             main form FormXml: list / show / add field / remove field / relabel / add tab or section, publish
  *   dv_diff             compare metadata between two environments (tables, columns, option sets, views)
  *   dv_assess           dry-run a solution import against a target environment
  *   dv_fieldsecurity    field security profiles and column-level read/create/update permissions

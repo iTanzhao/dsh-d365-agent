@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -43,18 +43,23 @@ function fakeRuntime(dataDir, calls, options = {}) {
       },
       batch: async (envKey, targetEnv, operations) => {
         calls.push({ kind: 'batch', operations })
-        return operations.map(() => ({ ok: true, status: 204, data: undefined }))
+        return operations.map((operation, index) => {
+          const created = options.createdIds?.[index]
+          return created
+            ? { ok: true, status: 201, data: { [options.primaryId ?? 'new_steptemplateid']: created } }
+            : { ok: true, status: 204, data: undefined }
+        })
       },
     },
   }
 }
 
-async function withTool(fn) {
+async function withTool(fn, options = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), 'd365-write-batch-'))
   const calls = []
   let definition
   const ctx = { tools: { register: (value) => { definition = value } } }
-  await register(ctx, fakeRuntime(dataDir, calls))
+  await register(ctx, fakeRuntime(dataDir, calls, options))
   try {
     await fn({ dataDir, calls, execute: (args) => definition.execute(args, {}) })
   } finally {
@@ -147,5 +152,82 @@ test('plan-batch refuses a link without an action', async () => {
       }),
       /action 必须是 associate 或 disassociate/,
     )
+  })
+})
+
+test('plan-batch executeNow creates the plan and writes after one confirmation', async () => {
+  const created = '33333333-3333-3333-3333-333333333333'
+  await withTool(async ({ dataDir, calls, execute }) => {
+    const result = await execute({
+      action: 'plan-batch',
+      entity: 'new_steptemplate',
+      executeNow: true,
+      records: [{ values: { new_name: 'Liang Jing' } }],
+    })
+
+    assert.match(result.text, /批量执行完成：成功 1，失败 0/)
+    assert.match(result.text, new RegExp(`1\\. ${created} — Liang Jing`))
+
+    // One card, one batch: the plan was created and executed inside this call.
+    assert.equal(calls.filter((call) => call.kind === 'batch').length, 1)
+    const plans = await readdir(join(dataDir, 'plans'))
+    assert.equal(plans.length, 1)
+    const plan = await loadPlan(fakeRuntime(dataDir, calls), plans[0].replace(/\.json$/, ''))
+    assert.equal(plan.status, 'executed')
+    assert.equal(plan.payload.records.length, 1)
+  }, { createdIds: [created] })
+})
+
+test('plan-batch executeNow leaves the plan pending when the card is declined', async () => {
+  await withTool(async ({ dataDir, calls, execute }) => {
+    const result = await execute({
+      action: 'plan-batch',
+      entity: 'new_steptemplate',
+      executeNow: true,
+      records: [{ values: { new_name: 'declined' } }],
+    })
+
+    assert.match(result.text, /已取消执行/)
+    assert.equal(calls.filter((call) => call.kind === 'batch').length, 0)
+    const plans = await readdir(join(dataDir, 'plans'))
+    const plan = await loadPlan(fakeRuntime(dataDir, calls), plans[0].replace(/\.json$/, ''))
+    assert.equal(plan.status, 'pending')
+  }, { confirm: false })
+})
+
+test('execute renews a plan that is about to expire instead of failing', async () => {
+  await withTool(async ({ dataDir, calls, execute }) => {
+    const planned = await execute({
+      action: 'plan-batch',
+      entity: 'new_steptemplate',
+      records: [{ id: TEMPLATE_ID, values: { new_name: 'renamed' } }],
+    })
+    const planId = /计划 (\S+)：/.exec(planned.text)[1]
+
+    // Rewrite the plan as if it had been created 9m59s ago: same payload, new
+    // expiry, hash recomputed over it (the hash covers expiresAt).
+    const { planHash } = await import('../lib/plans.js')
+    const { readJson, writeJsonAtomic } = await import('../lib/config.js')
+    const file = join(dataDir, 'plans', `${planId}.json`)
+    const original = await readJson(file)
+    const expiresAt = new Date(Date.now() + 2_000).toISOString()
+    await writeJsonAtomic(file, {
+      ...original,
+      expiresAt,
+      hash: planHash({
+        kind: original.kind,
+        envKey: original.env,
+        envUrl: original.envUrl,
+        expiresAt,
+        payload: original.payload,
+      }),
+    })
+
+    const result = await execute({ action: 'execute', entity: 'new_steptemplate', planId })
+    assert.match(result.text, /成功 1，失败 0/)
+
+    const plan = await loadPlan(fakeRuntime(dataDir, calls), planId)
+    assert.equal(plan.status, 'executed')
+    assert.ok(Date.parse(plan.expiresAt) > Date.now() + 5 * 60 * 1000)
   })
 })

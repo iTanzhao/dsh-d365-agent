@@ -52,6 +52,12 @@ test('an unknown name is refused with a pointer to metadata', async () => {
   const runtime = fakeRuntime([], [])
   await assert.rejects(
     () => resolveEntitySet(runtime, 'dev', {}, 'not_a_table'),
-    /无法从元数据解析/,
+    // The service's own wording for a typo is "query parameter not supported";
+    // the error must say "no such table" and point at the prefix query instead.
+    (error) => {
+      assert.match(error.message, /没有这张表：not_a_table/)
+      assert.match(String(error.hint), /startswith\(LogicalName/)
+      return true
+    },
   )
 })

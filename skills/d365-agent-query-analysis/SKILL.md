@@ -17,7 +17,7 @@ description: "把业务问题变成可执行查询：OData 过滤、FetchXML 关
 ## 前置检查
 
 1. `dv_whoami`：读到的数据受角色和业务部门范围限制，count 是"你能看到的条数"，不是全库条数。
-2. 表名和列名先 `dv_metadata_read` `resource=entities` / `resource=attributes` 确认，不要凭记忆拼逻辑名。
+2. 表名和列名先 `dv_metadata_read` `resource=entities` / `resource=attributes` 确认，不要凭记忆拼逻辑名；只记得前缀时用 `filter="startswith(LogicalName,'lvo_approval')"`（一次调用答「这张表存不存在」），写列的 `attribute=` 只读那一列。
 3. 涉及 datetime 列的过滤，先确认用户要的是本地日期还是 UTC，两者会差一天。
 4. 目标行数超过 500 时提前说明：`dv_query` 单次最多 500 行，需要 `page` 续页或分段。
 

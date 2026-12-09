@@ -39,6 +39,13 @@ const SCOPE = { 1: '用户', 2: '业务部门', 3: '父级:子级业务部门', 
 const isGuid = (value) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value ?? ''))
 const esc = (value) => String(value).replace(/'/g, "''")
 
+/**
+ * What `show` needs: the trigger and scope columns are read by `triggers()`,
+ * `kv()` and the type=1 note below. Kept as one constant so the id path and the
+ * name path cannot drift apart.
+ */
+const SHOW_SELECT = 'workflowid,name,category,type,statecode,primaryentity,mode,scope,ondemand,triggeroncreate,triggeronupdateattributelist,triggerondelete,modifiedon'
+
 function triggers(row) {
   const parts = []
   if (row.triggeroncreate) parts.push('创建')

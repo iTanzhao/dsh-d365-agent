@@ -2,6 +2,91 @@
 
 # Changelog
 
+## 0.6.6 — 2026-12-09
+
+### Fixed
+
+- Writes to `solutions` / `publishers` through `dv_write` now require `solution.write`; a plain `data.write` grant no
+  longer mints a patch or repoints a solution.
+- `dv_query action=group` accepts a bare `aggregate="count"` (the single-string form no longer fails on the letter count).
+
+### Added
+
+- `dv_write` `plan-batch` accepts `executeNow=true`: the full preview goes on one confirmation card and the batch
+  runs when it is approved, so a migration stops paying "plan-confirm + execute-confirm" for every plan. The card,
+  the hash re-check and the single-use claim are the `execute` path, unchanged; declining leaves the plan pending.
+- A plan approved within 60 seconds of its expiry is renewed instead of failing at claim time. Only `expiresAt`
+  changes and the hash is recomputed over the same payload, so what was approved still runs.
+- Batch execution lists the ids of the records it created (up to 20, with the primary-name value), so the next write
+  does not have to search for the rows it just made.
+- `dv_metadata_read` answers the two questions that come before a managed change: `resource=dependencies`
+  (`component=table:x`, `column:t.c`, `webresource:name`) reports what blocks a delete through
+  `RetrieveDependenciesForDelete`, entities and attributes carry `customizable` / `managed`, and
+  `resource=custom_apis expand=params` lists each API's request parameters and response properties.
+- `dv_solution` handles publishers and patches: `publishers`, `create-publisher`, `create-patch` (CloneAsPatch with a
+  "version must be above the parent" guard) and `promote` (DeleteAndPromote), and `components resolve=true` names
+  columns through their parent table.
+- `dv_metadata_write` plans alternate keys (`plan-create-key` / `plan-delete-key`) and custom APIs
+  (`plan-create-custom-api`, with request parameters, response properties and an optional plug-in type).
+- `dv_form` can add a tab or a section (`add-tab` / `add-section`) by cloning a real one, so the cells it carries
+  stay valid without a designer round trip.
+- `dv_view action=update` takes `filter` / `orderby` and rewrites the view's FetchXML root filter and sort order
+  (`eq/ne/gt/ge/lt/le`, `and`/`or`, `null`); a filter on a joined `link-entity` is never replaced.
+- `dv_query action=group` takes `fields` and `aggregate` (`count`, `sum:col`, `avg:col`, `min:col`, `max:col`), so
+  "how many per status per owner" is one call instead of one call per group value.
+
+### Fixed
+
+- Gate tables by what they are, not only by how they are addressed: writes to `workflow`, `workflow`-family metadata
+  and web resources now require `workflow.write` / `webresource.write`, and plugin registration tables require
+  `plugin.write` — the generic write tool can no longer reach them with plain `data.write`.
+- `dv_env save` / `remove` (rename/delete, no confirmation) and every settings-page save go through one locked
+  read-modify-write, so a concurrent page save can no longer restore a permission that was just revoked.
+- Publishing is checked before the first write: form, view, web-resource and label edits ask for `solution.write`
+  up front instead of failing after the change with "not authorized".
+- `dv_metadata_read` `entities` no longer silently stops at the row cap: metadata rows are not paged server-side,
+  so the tool now says when the answer is incomplete instead of pretending it is the whole list.
+- A truncated page no longer hands out a "next page" link that skips the rows it dropped.
+- View column edits write `layoutxml` and `fetchxml` together (a column added to only one renders empty).
+- Audit reads fall back when a deployment rejects the `changedata` column, and no longer truncate old/new values to
+  60 characters.
+- Import counts rows with a quote-aware reader (a newline inside a quoted field no longer splits a record).
+- `dv_activity` list reads `activitypointers` (the singular collection name answered 404 on some organizations).
+- The plans page no longer wraps button labels. Status is a badge, the id is shortened with the full value in the
+  tooltip, timestamps drop the year and the ISO `T`, and row actions are 26px icon buttons (eye = view, ⊘ = void,
+  ✓ = mark verified) whose labels moved into `title`/`aria-label`, so the column width no longer depends on the
+  language or font size and the table stays readable at the settings modal's width. "查看" now opens an in-page
+  detail panel (environment, kind, timestamps, what it would write, result, raw JSON) instead of a browser prompt
+  with a JSON blob.
+- `dv_metadata_read` `custom_apis` / `sitemaps` no longer demand an `entity` (both are organization-level or fixed
+  collections), and the Custom API step property is now the real column `allowedcustomprocessingsteptype` —
+  `allowedsteptype` does not exist and made every call a 400.
+- `dv_workflow action=show` no longer throws `SHOW_SELECT is not defined`: the show projection is a constant shared
+  by the id and name paths.
+- Collection-name resolution no longer dies on one 400: a deployment that rejects `$filter` on `EntityDefinitions`
+  is treated as "no answer from this probe", and set names ending in `set` (`webresourceset`) resolve back to their
+  table (`webresource`).
+- `dv_query` `$select` accepts `_<lookup>_value` shadow columns when `<lookup>` is a lookup-shaped column, and keeps
+  refusing them for plain columns with the real column names in the hint.
+- `dv_metadata_read resource=option_sets` casts on the attribute collection so the payload actually carries
+  `OptionSet`; when the metadata still has no options it falls back to `stringmaps` and says so, instead of
+  returning a bare `LogicalName`.
+- `dv_solution components` names the component types and takes `resolve=true` to name tables, views, forms, web
+  resources, processes, plug-ins, roles and apps. Components without a standalone key (columns, options) keep their
+  GUID and unrecognized type numbers print `类型 <n>` rather than a guess.
+- A table name that resolves nowhere is named as such: `Collection name 'lvo_approvalsteps_' has no entity set`
+  replaces the inherited "query parameter is not supported" 400, which misreported a missing table as a parameter
+  problem and redacted the one useful token.
+- A column name that does not exist is refused with candidates instead of a redacted 400: writes check the value keys
+  against the table's metadata before anything is sent (`unknown-column`), and a `Could not find a property named …`
+  answer from the server is turned into `可能是：…` with the nearest logical/schema names. The spelling is never
+  rewritten — both spellings are legitimate — only suggested.
+- `dv_metadata_read resource=entities` answers `startswith(LogicalName,'…')`-style questions (also `contains` /
+  `endswith`, on `EntitySetName` / `SchemaName`) by filtering the table list after reading it, so "does this table
+  exist" is one call. The pattern is never sent as a query parameter some deployments reject.
+- `dv_metadata_read resource=attributes` honours `attribute=` as well as `name=`; it used to ignore it and return every
+  column (truncated). One column, one request, and a misspelt one answers with the real candidates.
+
 ## 0.6.5 — 2026-12-06
 
 ### Fixed
@@ -24,26 +109,6 @@
   the README no longer advertises `set-permission`, `upload-assembly` or `restore` actions that do not exist.
 - The security-review skill states what the tools can and cannot answer: direct roles and `AccessRights` masks, but no
   team inheritance and no access-source attribution.
-
-## Unreleased
-
-### Fixed
-
-- Gate tables by what they are, not only by how they are addressed: writes to `workflow`, `workflow`-family metadata
-  and web resources now require `workflow.write` / `webresource.write`, and plugin registration tables require
-  `plugin.write` — the generic write tool can no longer reach them with plain `data.write`.
-- `dv_env save` / `remove` (rename/delete, no confirmation) and every settings-page save go through one locked
-  read-modify-write, so a concurrent page save can no longer restore a permission that was just revoked.
-- Publishing is checked before the first write: form, view, web-resource and label edits ask for `solution.write`
-  up front instead of failing after the change with "not authorized".
-- `dv_metadata_read` `entities` no longer silently stops at the row cap: metadata rows are not paged server-side,
-  so the tool now says when the answer is incomplete instead of pretending it is the whole list.
-- A truncated page no longer hands out a "next page" link that skips the rows it dropped.
-- View column edits write `layoutxml` and `fetchxml` together (a column added to only one renders empty).
-- Audit reads fall back when a deployment rejects the `changedata` column, and no longer truncate old/new values to
-  60 characters.
-- Import counts rows with a quote-aware reader (a newline inside a quoted field no longer splits a record).
-- `dv_activity` list reads `activitypointers` (the singular collection name answered 404 on some organizations).
 
 ## 0.6.2 (alpha) — 2026-12-05
 
@@ -222,7 +287,6 @@
 - Nine new built-in skills, each following the same five sections — when to use / pre-checks / steps / verify / failure and rollback — with a paired English edition:
   `d365-agent-bulk-edit`, `d365-agent-query-analysis`, `d365-agent-plugin-troubleshooting`, `d365-agent-solution-release`, `d365-agent-security-review`, `d365-agent-field-usage`, `d365-agent-metadata-docs`, `d365-agent-audit-investigation`, `d365-agent-webresource-maintenance`.
 - Every skill names the steps the primitives cannot do (ribbon diff, column deletion, auto-numbering, assembly upload, recycle bin, …) and points at the UI or a solution instead of inventing a detour.
-- New `docs/xrmtoolbox-skills.md` / `docs/xrmtoolbox-skills.zh-CN.md`: a capability matrix (about 45 items, ✅ skillable / 🟡 partial / ✗ rejected) with the reasoning, to consult when adding skills later.
 
 ### Quality and fixes
 

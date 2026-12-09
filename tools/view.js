@@ -22,6 +22,7 @@
 import { DvError } from '../lib/errors.js'
 import { assertCapability } from '../lib/policy.js'
 import { textOut } from '../lib/tool-runtime.js'
+import { applyViewQuery } from '../lib/view-fetch.js'
 
 const ACTIONS = ['create', 'update', 'delete']
 const isGuid = (value) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value ?? ''))
@@ -121,6 +122,8 @@ export function register(ctx, runtime) {
         add: { type: 'array', items: { type: 'string' }, description: 'For update: columns to add.' },
         remove: { type: 'array', items: { type: 'string' }, description: 'For update: columns to remove.' },
         rename: { type: 'string', description: 'For update: new view name.' },
+        filter: { type: 'string', description: 'For update: OData filter replacing the view filter (`field op value` joined by and/or; no functions).' },
+        orderby: { type: 'string', description: 'For update: comma-separated sort columns, `field` or `field desc`, replacing the view order.' },
         publish: { type: 'boolean', description: 'Publish after the change (default true; false leaves it unpublished).' },
         environment: { type: 'string', description: 'Environment key; the default is used when omitted.' },
       },
@@ -321,11 +324,22 @@ export function register(ctx, runtime) {
         layoutxml = removed.xml
         let fetchxml = editFetch(view.fetchxml, added.inserted, [], keep)
         if (removed.removed.length) fetchxml = editFetch(fetchxml, [], removed.removed, keep)
+        // Filter/order edits rewrite the root entity of the same fetchxml the
+        // column edit just touched, so both changes land in one PATCH.
+        if (args.filter || args.orderby) {
+          try {
+            fetchxml = applyViewQuery(fetchxml, { filter: args.filter, orderby: args.orderby, entity })
+          } catch (error) {
+            throw new DvError(error.message, { code: 'bad-filter' })
+          }
+        }
 
         const changes = []
         if (args.rename && args.rename !== view.name) changes.push(`改名 → ${args.rename}`)
         if (added.inserted.length) changes.push(`+${added.inserted.join(', ')}`)
         if (removed.removed.length) changes.push(`-${removed.removed.join(', ')}`)
+        if (args.filter) changes.push(`过滤 → ${args.filter}`)
+        if (args.orderby) changes.push(`排序 → ${args.orderby}`)
         if (!changes.length) return textOut(`视图「${view.name}」没有需要修改的内容。`)
 
         if (publish) assertCapability(config.policy, key, 'solution.write')

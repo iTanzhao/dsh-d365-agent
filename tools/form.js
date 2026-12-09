@@ -92,9 +92,20 @@ function summarize(xml) {
 }
 
 function findRowsBlock(xml, sectionId) {
-  const start = sectionId
-    ? xml.indexOf(`id="${sectionId}"`)
-    : -1
+  // A section is addressed by GUID (makers copy that) or by its `name`;
+  // accepting both keeps the common "add to the Details section" phrasing working.
+  let start = -1
+  if (sectionId) {
+    const needle = String(sectionId).replace(/[{}]/g, '').toLowerCase()
+    for (const match of xml.matchAll(/<section\b[^>]*>/g)) {
+      const id = /id="([^"]+)"/.exec(match[0])?.[1]?.replace(/[{}]/g, '').toLowerCase()
+      const name = /name="([^"]+)"/.exec(match[0])?.[1]?.toLowerCase()
+      if (id === needle || name === needle) {
+        start = match.index
+        break
+      }
+    }
+  }
   if (sectionId && start < 0) {
     throw new DvError(`找不到 section ${sectionId}，不会退回第一个 section 乱加。`, {
       code: 'bad-section',
@@ -204,11 +215,91 @@ function cellLabel(xml, field) {
   return label?.[1]
 }
 
+/** Tab elements in document order, with their span, for cloning a valid template. */
+function tabBlocks(xml) {
+  const blocks = []
+  for (const match of xml.matchAll(/<tab\b[^>]*>/g)) {
+    const end = xml.indexOf('</tab>', match.index)
+    if (end < 0) continue
+    blocks.push({ start: match.index, end: end + '</tab>'.length, tag: match[0] })
+  }
+  return blocks
+}
+
+/** Match a tab by GUID (with or without braces) or by its XML name, case-insensitively. */
+function matchIdentity(tag, ref) {
+  const needle = String(ref).replace(/[{}]/g, '').toLowerCase()
+  const id = /id="([^"]+)"/.exec(tag)?.[1]?.replace(/[{}]/g, '').toLowerCase()
+  const name = /name="([^"]+)"/.exec(tag)?.[1]?.toLowerCase()
+  return id === needle || name === needle
+}
+
+function assertNewName(name) {
+  const text = String(name ?? '').trim()
+  if (!/^[a-z][a-z0-9_]*$/.test(text)) {
+    throw new DvError(`name 要用小写逻辑名（字母开头，a-z0-9_）：${name}`, { code: 'bad-args' })
+  }
+  return text
+}
+
+/**
+ * Clone a real tab/section and give it a new identity.
+ *
+ * FormXml has dozens of attributes per element and the platform rejects a
+ * malformed one, so a new tab/section is built from an existing sibling — its
+ * attribute set is valid by construction — with a fresh id/name/label and no
+ * cells (an empty container the maker then fills).
+ */
+function cloneIdentity(block, name, displayName) {
+  const openEnd = block.indexOf('>')
+  const tag = block.slice(0, openEnd + 1)
+  const body = block.slice(openEnd + 1)
+  const newTag = tag
+    .replace(/\bid="[^"]*"/, `id="{${randomUUID()}}"`)
+    .replace(/\bname="[^"]*"/, `name="${escapeXmlAttr(name)}"`)
+  const label = `<labels><label description="${escapeXmlAttr(displayName ?? name)}" languagecode="1033" /></labels>`
+  const newBody = body
+    .replace(/<labels>[\s\S]*?<\/labels>/, label)
+    .replace(/<cell\b[^>]*\/>/g, '')
+    .replace(/<cell\b[^>]*>[\s\S]*?<\/cell>/g, '')
+  return newTag + newBody
+}
+
+function addTab(xml, { name, displayName }) {
+  const tabsEnd = xml.lastIndexOf('</tabs>')
+  if (tabsEnd < 0) throw new DvError('FormXml 里没有 <tabs>，不能加 tab。', { code: 'bad-form', hint: '卡片/快速视图没有 tab 结构，请人工在 maker 里加。' })
+  const blocks = tabBlocks(xml)
+  if (!blocks.length) throw new DvError('FormXml 里没有可克隆的 <tab>。', { code: 'bad-form' })
+  const tab = cloneIdentity(xml.slice(blocks[0].start, blocks[0].end), name, displayName)
+  return xml.slice(0, tabsEnd) + tab + xml.slice(tabsEnd)
+}
+
+function addSection(xml, { tab, name, displayName }) {
+  const blocks = tabBlocks(xml)
+  if (!blocks.length) throw new DvError('FormXml 里没有 <tab>，不能加 section。', { code: 'bad-form' })
+  const target = tab ? blocks.find((block) => matchIdentity(block.tag, tab)) : blocks[0]
+  if (!target) {
+    throw new DvError(`找不到 tab ${tab}，不会退回到第一个 tab 乱加。`, {
+      code: 'bad-tab',
+      hint: '用 dv_form action=show 看 tab 结构（id 或 name），或省略 tab 参数。',
+    })
+  }
+  const tabBody = xml.slice(target.start, target.end)
+  const sectionsEnd = tabBody.lastIndexOf('</sections>')
+  if (sectionsEnd < 0) throw new DvError(`tab ${tab ?? ''} 里没有 <sections>，不能加 section。`, { code: 'bad-form' })
+  const sectionMatch = /<section\b[^>]*>[\s\S]*?<\/section>/.exec(tabBody)
+  if (!sectionMatch) throw new DvError(`tab ${tab ?? ''} 里没有可克隆的 <section>。`, { code: 'bad-form' })
+  const section = cloneIdentity(sectionMatch[0], name, displayName)
+  const insertAt = target.start + sectionsEnd
+  const tabName = /name="([^"]+)"/.exec(target.tag)?.[1]
+  return { xml: xml.slice(0, insertAt) + section + xml.slice(insertAt), tabName }
+}
+
 export function register(ctx, runtime) {
   return ctx.tools.register({
     name: 'dv_form',
     description:
-      'Read a table\'s forms and edit the MAIN form\'s fields through FormXml (add field, remove field, relabel), '
+      'Read a table\'s forms and edit the MAIN form\'s layout through FormXml (add/remove field, relabel, add tab, add section), '
       + 'then publish. Dataverse has no add-field-to-form message, so this is a text edit of `systemforms.formxml`; '
       + 'unsupported structures are refused. Needs `metadata.write` (publish: `solution.write`).',
     parameters: {
@@ -219,11 +310,13 @@ export function register(ctx, runtime) {
         action: { type: 'string', enum: ACTIONS, description: 'list / show / update.' },
         entity: { type: 'string', description: 'Table logical name (required for list; optional filter for show).' },
         id: { type: 'string', description: 'formid GUID (show / update).' },
-        name: { type: 'string', description: 'For show: exact form name when no id given.' },
-        op: { type: 'string', enum: ['add', 'remove', 'label'], description: 'For update.' },
+        name: { type: 'string', description: 'show: exact form name when no id is given. update (add-tab/add-section): the new XML name (lowercase, e.g. lvo_details).' },
+        op: { type: 'string', enum: ['add', 'remove', 'label', 'add-tab', 'add-section'], description: 'For update.' },
         fields: { type: 'array', items: { type: 'string' }, description: 'For add/remove: field logical names.' },
         labels: { type: 'array', items: { type: 'string' }, description: 'For label: "field=显示名" pairs.' },
-        section: { type: 'string', description: 'For add: target section id (GUID) to insert into; default first section.' },
+        section: { type: 'string', description: 'For add: target section id (GUID) or name to insert into; default first section.' },
+        displayName: { type: 'string', description: 'For add-tab/add-section: the label users see (defaults to name).' },
+        tab: { type: 'string', description: 'For add-section: target tab id or name (default first tab).' },
         publish: { type: 'boolean', description: 'Publish after update (default true).' },
         raw: { type: 'boolean', description: 'For show: include the raw FormXml.' },
         top: { type: 'integer', description: 'For list: rows to return (1-100, default 50).' },
@@ -331,6 +424,9 @@ export function register(ctx, runtime) {
         if (op === 'add' && !fields.length) throw new DvError('add 需要 fields。', { code: 'bad-args' })
         if (op === 'remove' && !fields.length) throw new DvError('remove 需要 fields。', { code: 'bad-args' })
         if (op === 'label' && !labels.length) throw new DvError('label 需要 labels。', { code: 'bad-args' })
+        if ((op === 'add-tab' || op === 'add-section') && !args.name) {
+          throw new DvError(`${op} 需要 name（新 tab/section 的小写逻辑名）。`, { code: 'bad-args', hint: '例：name=lvo_details displayName="明细信息"。' })
+        }
 
         assertCapability(config.policy, key, 'metadata.write')
         const response = await gateway.request(key, env, {
@@ -353,8 +449,21 @@ export function register(ctx, runtime) {
         const added = []
         const removed = []
         const relabeled = []
+        const addedTabs = []
+        const addedSections = []
         let already = []
-        if (op === 'add') {
+        if (op === 'add-tab' || op === 'add-section') {
+          const name = assertNewName(args.name)
+          const displayName = String(args.displayName ?? name).trim() || name
+          if (op === 'add-tab') {
+            xml = addTab(xml, { name, displayName })
+            addedTabs.push(`${displayName}（${name}）`)
+          } else {
+            const result = addSection(xml, { tab: args.tab, name, displayName })
+            xml = result.xml
+            addedSections.push(`${displayName}（${name}）@${result.tabName ?? args.tab ?? '第一个 tab'}`)
+          }
+        } else if (op === 'add') {
           const missing = fields.filter((field) => !attributes.has(field))
           if (missing.length) throw new DvError(`表上没有字段：${missing.join(', ')}`, { code: 'bad-args', hint: '先用 dv_metadata_read attributes 核对逻辑名。' })
           already = fields.filter((field) => present.has(field))
@@ -399,6 +508,8 @@ export function register(ctx, runtime) {
             `窗体：${form.name}（formid ${form.formid}）`,
             '',
             added.length ? `加入字段：${added.join(', ')}` : '',
+            addedTabs.length ? `新增 tab：${addedTabs.join('、')}` : '',
+            addedSections.length ? `新增 section：${addedSections.join('、')}` : '',
             already.length ? `已在表单上（未重复加）：${already.join(', ')}` : '',
             removed.length ? `移除字段：${removed.join(', ')}` : '',
             relabeled.length ? `改显示名：${relabeled.join(', ')}` : '',
@@ -466,6 +577,8 @@ export function register(ctx, runtime) {
         return textOut([
           `已保存窗体「${form.name}」${published ? '并已发布' : '（未发布）'}：`,
           added.length ? `  加入：${added.join(', ')}` : '',
+          addedTabs.length ? `  新增 tab：${addedTabs.join('、')}` : '',
+          addedSections.length ? `  新增 section：${addedSections.join('、')}` : '',
           removed.length ? `  移除：${removed.join(', ')}` : '',
           relabeled.length ? `  改显示名：${relabeled.join(', ')}` : '',
           `  字段数：${before.fields.length} → ${saved.fields.length}`,

@@ -2,6 +2,65 @@
 
 # 变更记录
 
+## 0.6.6 — 2026-12-09
+
+### 新增
+
+- `dv_write` 的 `plan-batch` 支持 `executeNow=true`：完整预览放在同一张确认卡上，批准即执行。迁移不再为每个计划付"计划确认 + 执行确认"两次；卡片、内容哈希校验与一次性占用都还是 `execute` 那条路径，拒绝时计划保持待执行。
+- 计划在距过期 60 秒内被批准时自动续期一次，不再在占用阶段因过期失败。只改 `expiresAt`，哈希按同一份载荷重算，所以批准的仍然是执行的内容。
+- 批量执行结果里列出本次新建记录的 id（最多 20 条，带主属性值），下一步写入不用再去搜自己刚建的行。
+- `dv_metadata_read` 补齐托管改动前必问的两件事：`resource=dependencies`（`component=table:x`、`column:t.c`、
+  `webresource:名称`）用 `RetrieveDependenciesForDelete` 报出"删之前要先处理谁"；表与列的返回带 `customizable` /
+  `managed`；`resource=custom_apis expand=params` 一并列出每个 API 的请求参数与响应属性。
+- `dv_solution` 补上发布者与补丁：`publishers`、`create-publisher`、`create-patch`（`CloneAsPatch`，校验"版本必须高于父方案"）
+  与 `promote`（`DeleteAndPromote`）；`components resolve=true` 现在能通过父表把列也解析成名字。
+- `dv_metadata_write` 支持备用键（`plan-create-key` / `plan-delete-key`）与自定义 API（`plan-create-custom-api`，含请求参数、
+  响应属性与可选的插件类型）。
+- `dv_form` 支持新增 tab / 分区（`add-tab` / `add-section`）：克隆一个真实结构再改名，单元格天然合法，不用开设计器。
+- `dv_view action=update` 接受 `filter` / `orderby`，直接改写视图 FetchXML 的根表过滤与排序（`eq/ne/gt/ge/lt/le`、
+  `and`/`or`、`null`）；关联 `link-entity` 上的过滤条件不会被覆盖。
+- `dv_query action=group` 接受 `fields` 与 `aggregate`（`count`、`sum:列`、`avg:列`、`min:列`、`max:列`），
+  "每个状态每个负责人各多少"一次调用出结果，不用按组值逐个查。
+
+### 修复
+
+- 经 `dv_write` 写 `solutions` / `publishers` 现在要求 `solution.write`；仅有 `data.write` 不再能打补丁或改方案的归属。
+- `dv_query action=group` 的 `aggregate` 也接受单个字符串（`aggregate="count"` 不再被按字符拆成"不支持的聚合：c"）。
+- 按"表是什么"而不是"怎么访问"加闸门：对 `workflow`、工作流族元数据与 Web 资源的写入现在要求
+  `workflow.write` / `webresource.write`，插件注册表要求 `plugin.write`——通用写工具不能再拿 `data.write` 直接改。
+- `dv_env save` / `remove` 与设置页所有保存改为同一把锁下的"重读-修改-写回"，并发保存不会再恢复刚被撤销的权限。
+- 发布权限在第一次写入前检查：表单、视图、Web 资源与标签修改先要 `solution.write`，不再改完才报"没权限"。
+- `dv_metadata_read` 的 `entities` 不再在行上限处静默截断：元数据不分页，结果不完整时明确说明。
+- 被截断的分页不再给出会跳过被丢行的"下一页"链接。
+- 视图列编辑同时写 `layoutxml` 与 `fetchxml`（只写一个时该列显示为空）。
+- 审计读取在组织拒绝 `changedata` 列时降级，且旧值/新值不再截到 60 字符。
+- 导入按引号感知的方式计数行（引号内换行不再拆行）。
+- `dv_activity` 列表改用 `activitypointers`（单数集合名在部分组织返回 404）。
+- 计划页的按钮文字不再换行：状态改成徽标，计划 id 截短、完整值留在悬停提示里，时间去掉年份和 ISO 的 `T`。
+  行内操作改成 26px 图标按钮（眼睛=查看、⊘=作废、✓=标记已核对），文案挪进 `title`/`aria-label`，列宽不再随
+  语言或字号变化；设置弹窗宽度下表格也能读。"查看"改为页内详情面板（环境、类型、时间、将要写入的
+  内容、执行结果、原始 JSON），不再是浏览器 prompt 里的一坨 JSON。
+- `dv_metadata_read resource=custom_apis` / `sitemaps` 不再要求 `entity`（两者都是组织级/固定集合）；
+  `customapi` 的步骤列改用真实列名 `allowedcustomprocessingsteptype`——此前选的是不存在的 `allowedsteptype`，必然 400。
+- `dv_workflow action=show` 不再抛 `SHOW_SELECT is not defined`：show 需要的列提成常量，id 与名字两条路径共用。
+- 集合名解析不再被一次 400 拖垮：`EntityDefinitions` 拒绝 `$filter` 的环境按"这条路查不到"处理（继续找工作区），
+  `webresourceset` 这类以 `set` 结尾的集合名会回推 `webresource`，不再直接报 400。
+- `dv_query` 的 `$select` 允许 `_<lookup>_value` 阴影列（按列的类型判断），对普通列仍拒绝并提示真实列名。
+- `dv_metadata_read resource=option_sets` 把 cast 放在集合上再取 `OptionSet`；元数据没带选项时回退 `stringmaps`，
+  输出里注明来源与语言，不再只回一个 `LogicalName`。
+- `dv_solution components` 的类型名补全，并新增 `resolve=true` 解析组件名（表/视图/表单/Web 资源/流程/插件/角色/应用）；
+  没有独立主键的组件（如列、选项）保留 GUID，未识别类型显示 `类型 <n>`，不臆造名称。
+- 表名查不到时直说表名：`Collection name 'lvo_approvalsteps_' has no entity set` 取代原来继承来的
+  「query parameter is not supported」400 —— 那条把「表不存在」误报成了参数问题，还把唯一的线索脱敏了。
+- 列名不存在时给出候选而不是脱敏 400：写操作在发请求前先用元数据核对 values 的键（`unknown-column`），服务端回的
+  `Could not find a property named …` 也转成「可能是：…」并附最近的逻辑名/架构名。不改写拼写 —— 两种拼写都合法 ——
+  只给建议。
+- `dv_metadata_read resource=entities` 支持 `startswith(LogicalName,'…')`（以及 `contains` / `endswith`，可作用于
+  `EntitySetName` / `SchemaName`）：先读出表清单再本地过滤，所以「这张表存不存在」一次调用就能答；该模式不会作为
+  query 参数发出去（有些部署不认）。
+- `dv_metadata_read resource=attributes` 现在认 `attribute=`（以前只认 `name=`，于是把整表列全量返回还被截断）：
+  一列一个请求，写错时回答真实候选。
+
 ## 0.6.5 — 2026-12-06
 
 ### 修复
@@ -21,21 +80,6 @@
 - `dv_solution action=import` 在服务返回 `ImportJobId` 时把它带出来，并提示用 `dv_job action=get` 跟进；README
   不再写不存在的 `set-permission`、`upload-assembly`、`restore` 动作。
 - 安全审查技能写明工具"能回答/不能回答"的边界：直接角色与 `AccessRights` 掩码可以，团队继承与访问来源归因不行。
-
-## 未发布
-
-### 修复
-
-- 按"表是什么"而不是"怎么访问"加闸门：对 `workflow`、工作流族元数据与 Web 资源的写入现在要求
-  `workflow.write` / `webresource.write`，插件注册表要求 `plugin.write`——通用写工具不能再拿 `data.write` 直接改。
-- `dv_env save` / `remove` 与设置页所有保存改为同一把锁下的"重读-修改-写回"，并发保存不会再恢复刚被撤销的权限。
-- 发布权限在第一次写入前检查：表单、视图、Web 资源与标签修改先要 `solution.write`，不再改完才报"没权限"。
-- `dv_metadata_read` 的 `entities` 不再在行上限处静默截断：元数据不分页，结果不完整时明确说明。
-- 被截断的分页不再给出会跳过被丢行的"下一页"链接。
-- 视图列编辑同时写 `layoutxml` 与 `fetchxml`（只写一个时该列显示为空）。
-- 审计读取在组织拒绝 `changedata` 列时降级，且旧值/新值不再截到 60 字符。
-- 导入按引号感知的方式计数行（引号内换行不再拆行）。
-- `dv_activity` 列表改用 `activitypointers`（单数集合名在部分组织返回 404）。
 
 ## 0.6.2 (alpha) — 2026-12-05
 
@@ -207,7 +251,6 @@
 - 9 个新内置技能，全部按「适用场景 / 前置检查 / 步骤 / 成功校验 / 失败与回滚」五段撰写，中英双语成对：
   `d365-agent-bulk-edit`、`d365-agent-query-analysis`、`d365-agent-plugin-troubleshooting`、`d365-agent-solution-release`、`d365-agent-security-review`、`d365-agent-field-usage`、`d365-agent-metadata-docs`、`d365-agent-audit-investigation`、`d365-agent-webresource-maintenance`。
 - 每个技能都写明原语做不到的步骤（ribbon diff、删列、自动编号、程序集上传、回收站等），指到 UI 或解决方案，不给绕路方案。
-- 新增 `docs/xrmtoolbox-skills.zh-CN.md` / `docs/xrmtoolbox-skills.md`：能力选型矩阵（约 45 项，✅ 可技能化 / 🟡 部分覆盖 / ✗ 不做）与取舍理由，供以后新增技能时对照。
 
 ### 质量与修复
 

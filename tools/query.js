@@ -10,8 +10,41 @@ import { DvError } from '../lib/errors.js'
 import { assertEntityName, assertIdentifier, assertRecordKey, json, listJson, table } from '../lib/format.js'
 import { textOut } from '../lib/tool-runtime.js'
 import { resolveEntityInfo, resolveEntitySet } from '../lib/entity-set.js'
+import { withPropertyHints, nearestNames } from '../lib/property-names.js'
 
 const ACTIONS = ['count', 'group', 'sample', 'query', 'fetchxml']
+
+const AGGREGATE_OPS = ['sum', 'avg', 'min', 'max']
+
+/**
+ * `["count", "sum:revenue", "avg:revenue"]` → the `aggregate(...)` members.
+ *
+ * Aliases are generated (`revenue_sum`) because `$apply` needs a name for each
+ * aggregate, and `count` keeps its familiar name. Odd aliases are refused
+ * rather than silently renamed: the caller has to know what the column is called.
+ */
+function buildAggregations(specs) {
+  const list = []
+  for (const raw of specs ?? []) {
+    const text = String(raw ?? '').trim()
+    if (!text) continue
+    const [head, ...rest] = text.split(':')
+    const op = head.trim().toLowerCase()
+    if (op === 'count') {
+      if (list.some((item) => item.alias === 'count')) continue
+      list.push({ alias: 'count', expression: '$count as count' })
+      continue
+    }
+    if (!AGGREGATE_OPS.includes(op)) {
+      throw new DvError(`不支持的聚合：${text}`, { code: 'bad-args', hint: `aggregate 支持 count 与 sum/avg/min/max:列名。` })
+    }
+    const column = assertIdentifier(rest.join(':').trim(), 'aggregate')
+    const alias = `${column}_${op}`.toLowerCase().replace(/[^a-z0-9_]/g, '_')
+    if (list.some((item) => item.alias === alias)) continue
+    list.push({ alias, expression: `${column} with ${op} as ${alias}` })
+  }
+  return list
+}
 
 // Columns whose value is a document blob: selecting them in a list response is
 // both huge and (for file/image columns) rejected with 0x80060888. Name the
@@ -52,13 +85,23 @@ async function verifyColumns(runtime, key, env, entity, select, signal) {
   const logical = await logicalNameFor(runtime, key, env, entity, signal)
   const response = await runtime.gateway.request(key, env, {
     path: `EntityDefinitions(LogicalName='${logical.replace(/'/g, "''")}')/Attributes`,
-    query: { $select: 'LogicalName' },
+    // The type matters: `_plugintypeid_value` is the shadow property of a lookup
+    // and is a legal $select, but `_name_value` on a plain string column is not.
+    query: { $select: 'LogicalName,AttributeType' },
     capability: 'metadata.read',
     signal,
     tool: 'dv_query',
   })
-  const known = new Set((response.data?.value ?? []).map((row) => String(row.LogicalName).toLowerCase()))
-  const unknown = columns.filter((item) => !known.has(item.toLowerCase()))
+  const rows = response.data?.value ?? []
+  const known = new Set(rows.map((row) => String(row.LogicalName).toLowerCase()))
+  const lookupTypes = new Set(['lookup', 'owner', 'customer'])
+  const types = new Map(rows.map((row) => [String(row.LogicalName).toLowerCase(), String(row.AttributeType ?? '').toLowerCase()]))
+  /** `_x_value` is readable exactly when `x` is a lookup-shaped column. */
+  const shadow = (item) => {
+    const match = /^_(.+)_value$/i.exec(item)
+    return match ? lookupTypes.has(types.get(match[1].toLowerCase()) ?? '') : false
+  }
+  const unknown = columns.filter((item) => !known.has(item.toLowerCase()) && !shadow(item))
   const files = columns.filter((item) => FILE_COLUMNS.has(item.toLowerCase()))
   if (files.length > 0) {
     throw new DvError(`不能直接查询文件/图片列：${files.join(', ')}`, {
@@ -67,9 +110,14 @@ async function verifyColumns(runtime, key, env, entity, select, signal) {
     })
   }
   if (unknown.length > 0) {
+    // Candidates, not just the rule: "the name is case-sensitive" alone is the
+    // same information the service's redacted 400 gives.
+    const close = nearestNames(rows.map((row) => String(row.LogicalName ?? '')), unknown[0], 8)
     throw new DvError(`表 ${entity} 没有这些列：${unknown.join(', ')}`, {
       code: 'column-not-found',
-      hint: '先用 dv_metadata_read attributes 查列的逻辑名（大小写敏感，逻辑名通常是小写）。',
+      hint: close.length > 0
+        ? `可能是：${close.join('、')}。列名区分大小写，逻辑名通常是小写。`
+        : '先用 dv_metadata_read resource=attributes 查列的逻辑名（大小写敏感，逻辑名通常是小写）。',
     })
   }
   return wanted.join(',')
@@ -112,12 +160,12 @@ async function sampleColumns(runtime, key, env, entity, signal) {
 }
 
 export function register(ctx, runtime) {
-  return ctx.tools.register({
+  return ctx.tools.register(withPropertyHints({
     name: 'dv_query',
     description:
-      'Read business records: count rows, group counts by a field, sample rows, query by select/orderby/expand, '
-      + 'fetch one record by key, or run FetchXML. Read-only and needs `data.read` for that environment; '
-      + 'resolving the entity set also reads `metadata.read`. '
+      'Read business records: count rows, group by one or more columns with count/sum/avg/min/max, sample rows, '
+      + 'query by select/orderby/expand, fetch one record by key, or run FetchXML. Read-only and needs `data.read` '
+      + 'for that environment; resolving the entity set also reads `metadata.read`. '
       + 'Use dv_metadata_read for table structure and dv_write for changes.',
     parameters: {
       type: 'object',
@@ -127,7 +175,9 @@ export function register(ctx, runtime) {
         action: { type: 'string', enum: ACTIONS, description: 'What to read.' },
         entity: { type: 'string', description: 'Entity logical name (account) or collection name (accounts).' },
         filter: { type: 'string', description: 'OData $filter without the $filter= prefix, e.g. "statecode eq 0".' },
-        field: { type: 'string', description: 'For group: column to group by.' },
+        field: { type: 'string', description: 'For group: single column to group by (alias of fields).' },
+        fields: { type: 'array', items: { type: 'string' }, description: 'For group: columns to group by together.' },
+        aggregate: { type: 'array', items: { type: 'string' }, description: 'For group: aggregates as "count" or "op:column" (sum/avg/min/max), e.g. ["sum:revenue","avg:revenue"].' },
         select: { type: 'string', description: 'Comma-separated columns.' },
         orderby: { type: 'string', description: 'e.g. "modifiedon desc".' },
         expand: { type: 'string', description: 'OData $expand, e.g. "primarycontactid($select=fullname)".' },
@@ -169,13 +219,24 @@ export function register(ctx, runtime) {
       }
 
       if (args.action === 'group') {
-        if (!args.field) {
-          throw new DvError('group 需要 field。', { code: 'bad-args', hint: '例如 field=contoso_taxcategory。' })
+        const fields = [...new Set([
+          ...(Array.isArray(args.fields) ? args.fields : String(args.fields ?? '').split(',')),
+          ...(args.field ? [args.field] : []),
+        ].map((item) => String(item).trim()).filter(Boolean))]
+        if (!fields.length) {
+          throw new DvError('group 需要 field 或 fields。', { code: 'bad-args', hint: '例如 field=contoso_taxcategory，或 fields=statecode,contoso_taxcategory。' })
         }
-        const field = assertIdentifier(args.field, 'field')
+        const groupFields = fields.map((item) => assertIdentifier(item, 'field'))
+        // A single "count" is the common case; accept it without the brackets.
+        const aggregateArgs = Array.isArray(args.aggregate) ? args.aggregate : args.aggregate ? [args.aggregate] : []
+        const aggregations = buildAggregations(aggregateArgs)
+        const columns = aggregations.length ? aggregations.map((item) => item.alias) : ['count']
+        const inner = aggregations.length
+          ? `${groupFields.join(',')},aggregate(${aggregations.map((item) => item.expression).join(',')})`
+          : `${groupFields.join(',')},aggregate($count as count)`
         const { value, truncated } = await runtime.gateway.getAll(key, env, set, {
           query: {
-            $apply: `groupby((${field}),aggregate($count as count))`,
+            $apply: `groupby((${inner}))`,
             $top: String(Math.min(top, 500)),
             ...(args.filter ? { $filter: args.filter } : {}),
           },
@@ -183,8 +244,14 @@ export function register(ctx, runtime) {
           signal,
           tool: 'dv_query',
         })
-        const rows = value.map((row) => ({ value: row[field], count: row.count }))
-        return textOut(`${table(rows, [{ key: 'value', label: field }, { key: 'count', label: 'count' }])}${truncated ? '\n（已截断）' : ''}`)
+        const rows = value.map((row) => {
+          const out = {}
+          for (const field of groupFields) out[field] = row[field]
+          for (const column of columns) out[column] = row[column]
+          return out
+        })
+        const header = [...groupFields.map((field) => ({ key: field, label: field })), ...columns.map((column) => ({ key: column, label: column }))]
+        return textOut(`${table(rows, header)}${truncated ? '\n（已截断）' : ''}`)
       }
 
       if (args.action === 'sample') {
@@ -312,5 +379,5 @@ export function register(ctx, runtime) {
         + `${nextLink ? `\n下一页：${nextLink}` : ''}`,
       )
     },
-  })
+  }, runtime))
 }

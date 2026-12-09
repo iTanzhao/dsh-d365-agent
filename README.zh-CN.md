@@ -4,7 +4,7 @@
 
 DeepSeek Harness（DSH）插件，做 Dynamics 365 / Dataverse 的事：**34 个受控原语**、用 Markdown 写的**技能**、本地配置页。所有调用走同一个网关，所有写操作一律 *计划 → 确认 → 执行*。
 
-状态：**alpha 0.6.5**，见 [CHANGELOG](CHANGELOG.zh-CN.md)。
+状态：**alpha 0.6.6**，见 [CHANGELOG](CHANGELOG.zh-CN.md)。
 
 - 架构：[docs/architecture.zh-CN.md](docs/architecture.zh-CN.md)
 - 验收记录：[docs/acceptance.zh-CN.md](docs/acceptance.zh-CN.md)
@@ -60,7 +60,7 @@ dv_env action=permissions environment=dev
 
 - **环境门**：环境必须已注册，凭据可解析。
 - **能力门**：工具映射到 16 个操作类之一，环境必须允许该类。
-- **确认门**：写工具先返回计划（对象、数量、旧值→新值、影响），人确认后执行一次，10 分钟过期。
+- **确认门**：写工具先返回计划（对象、数量、旧值→新值、影响），人确认后执行一次，10 分钟过期。批量写入可加 `executeNow=true`，把预览和执行合成一张确认卡（预览内容与两步式完全相同）；确认接近过期时会自动续期一次。
 - **审计**：每次调用记录谁、哪个环境、哪个工具、结果。
 
 技能文件是纯文本：它只能产出指令，不能新增工具、不能调 Dataverse、不能读凭据。
@@ -116,7 +116,7 @@ dv_env action=permissions environment=dev
 - `d365-agent-metadata-compare`——对比两个环境，输出并排差异与风险提示。
 - `d365-agent-migration`——跨环境搬记录：先对齐结构，再按批迁移并抽样验证。
 
-日常运维与治理（为什么这样拆、哪些刻意不做，见 [docs/xrmtoolbox-skills.zh-CN.md](docs/xrmtoolbox-skills.zh-CN.md)）：
+日常运维与治理（为什么这样拆、哪些刻意不做）：
 
 - `d365-agent-bulk-edit`——批量改数 / 批量删除：计数抽样 → 旧值快照 → 分批计划 → 执行并核对失败明细。
 - `d365-agent-query-analysis`——查询与数据画像：OData、FetchXML 关联聚合、按视图口径计数。

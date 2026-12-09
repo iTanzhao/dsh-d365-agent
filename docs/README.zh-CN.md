@@ -8,7 +8,6 @@
 | 添加自己的技能 | [adding-skills.md](adding-skills.md) | [adding-skills.zh-CN.md](adding-skills.zh-CN.md) |
 | 边问边改：把一次交付写成技能 | [writing-skills-by-interview.md](writing-skills-by-interview.md) | [writing-skills-by-interview.zh-CN.md](writing-skills-by-interview.zh-CN.md) |
 | 验收记录（0.3.0） | [acceptance.md](acceptance.md) | [acceptance.zh-CN.md](acceptance.zh-CN.md) |
-| XrmToolBox 工具选型与技能（0.4.0） | [xrmtoolbox-skills.md](xrmtoolbox-skills.md) | [xrmtoolbox-skills.zh-CN.md](xrmtoolbox-skills.zh-CN.md) |
 | 变更日志 | [../CHANGELOG.md](../CHANGELOG.md) | [../CHANGELOG.zh-CN.md](../CHANGELOG.zh-CN.md) |
 
 怎么读：

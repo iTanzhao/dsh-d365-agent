@@ -13,7 +13,15 @@ import { cancelPlan, claimPlan, createPlan, finishPlan, listPlans, loadPlan } fr
 import { clearMetaCache } from '../lib/meta-cache.js'
 import { textOut } from '../lib/tool-runtime.js'
 
-const ACTIONS = ['plan-add-attribute', 'plan-update-attribute', 'plan-add-options', 'plan-update-entity', 'plan-view-columns', 'plan-create-entity', 'plan-create-relationship', 'plan-delete-attribute', 'plan-delete-entity', 'list', 'show', 'execute', 'cancel', 'apply']
+const ACTIONS = ['plan-add-attribute', 'plan-update-attribute', 'plan-add-options', 'plan-update-entity', 'plan-view-columns', 'plan-create-entity', 'plan-create-relationship', 'plan-create-key', 'plan-delete-key', 'plan-create-custom-api', 'plan-delete-attribute', 'plan-delete-entity', 'list', 'show', 'execute', 'cancel', 'apply']
+
+/** Custom API request/response member types, as the platform numbers them. */
+const CUSTOM_API_MEMBER_TYPES = {
+  boolean: 0, datetime: 1, decimal: 2, entity: 3, entitycollection: 4, entityreference: 5,
+  float: 6, integer: 7, money: 8, picklist: 9, string: 10, stringarray: 11, guid: 12,
+}
+
+const BINDING_TYPES = { global: 0, entity: 1, entitycollection: 2 }
 /**
  * Add/remove <attribute> rows for the view's own entity inside a fetchxml.
  * Returns undefined when the xml has no entity block for that table.
@@ -155,6 +163,13 @@ function describeOps(plan) {
         return op.relationshipType === 'n:n'
           ? `${index + 1}. 新建 N:N 关系 ${op.schemaName}（${op.entity} ↔ ${op.relatedEntity}，交集表 ${op.intersectEntityName}）`
           : `${index + 1}. 新建 1:N 关系 ${op.schemaName}（${op.entity}.${op.lookupSchemaName} → ${op.relatedEntity}）`
+      case 'create-key':
+        return `${index + 1}. 新建备用键 ${op.entity}.${op.schemaName}（${op.columns.join(', ')}）`
+      case 'delete-key':
+        return `${index + 1}. 删除备用键 ${op.entity}.${op.name}（外部系统按该键引用会断开）`
+      case 'create-custom-api':
+        return `${index + 1}. 新建自定义 API ${op.schemaName}（${op.bindingType}${op.boundEntity ? ` / ${op.boundEntity}` : ''}，`
+          + `${op.isFunction ? '函数' : '操作'}，请求参数 ${op.requestParameters.length} 个，响应属性 ${op.responseProperties.length} 个）`
       case 'delete-attribute':
         return `${index + 1}. 删除列 ${op.entity}.${op.attribute}（数据不可恢复）`
       case 'delete-entity':
@@ -166,11 +181,34 @@ function describeOps(plan) {
   return lines.join('\n')
 }
 
+function parseCustomApiMembers(raw, kind) {
+  const rows = []
+  for (const item of raw ?? []) {
+    const name = String(item?.name ?? '').trim()
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) {
+      throw new DvError(`${kind}名不合法：${name || '(空)'}`, { code: 'bad-args', hint: '字母开头，仅字母数字与下划线。' })
+    }
+    const type = String(item?.type ?? 'string').toLowerCase()
+    const value = CUSTOM_API_MEMBER_TYPES[type]
+    if (value === undefined) {
+      throw new DvError(`不支持的${kind}类型：${type}`, { code: 'bad-args', hint: `可用：${Object.keys(CUSTOM_API_MEMBER_TYPES).join(', ')}。` })
+    }
+    rows.push({
+      uniquename: name,
+      type: value,
+      isOptional: item?.optional === true || item?.isOptional === true,
+      ...(item?.description ? { description: String(item.description) } : {}),
+    })
+  }
+  return rows
+}
+
 export function register(ctx, runtime) {
   return ctx.tools.register({
     name: 'dv_metadata_write',
     description:
-      'Change Dataverse structure: create tables and relationships, add/update/delete columns, add option values, rename tables, edit view columns, delete tables. '
+      'Change Dataverse structure: create tables, relationships, alternate keys and custom APIs, add/update/delete columns, add option values, '
+      + 'rename tables, edit view columns, delete tables. '
       + 'Every change is prepared as a plan and applied only after confirmation in execute (plans expire in 10 minutes); deletions publish wholesale. '
       + 'Needs `metadata.write` (and `solution.write` when you pass publish; table and relationship creation always publish). '
       + 'Read the structure with dv_metadata_read first.',
@@ -182,6 +220,7 @@ export function register(ctx, runtime) {
         action: { type: 'string', enum: ACTIONS, description: 'Prepare, inspect or execute a change plan.' },
         entity: { type: 'string', description: 'Table logical name.' },
         attribute: { type: 'string', description: 'Column logical name (for update/add-options).' },
+        name: { type: 'string', description: 'For plan-delete-key: the key SchemaName (same as key).' },
         schemaName: { type: 'string', description: 'New column / table / relationship SchemaName with the maker prefix, e.g. contoso_Region.' },
         displayCollectionName: { type: 'string', description: 'Plural display name for a new table.' },
         entitySetName: { type: 'string', description: 'Entity set (plural API name) for a new table; defaults to schemaName lowercased + s.' },
@@ -192,6 +231,41 @@ export function register(ctx, runtime) {
         lookupSchemaName: { type: 'string', description: 'For 1:n: lookup column SchemaName on the referencing table.' },
         lookupDisplayName: { type: 'string', description: 'For 1:n: lookup display name (defaults to relatedEntity).' },
         intersectEntityName: { type: 'string', description: 'For n:n: intersect table name (defaults to schemaName lowercased).' },
+        columns: { type: 'array', items: { type: 'string' }, description: 'For plan-create-key: column logical names that form the alternate key.' },
+        bindingType: { type: 'string', description: 'For plan-create-custom-api: global (default), entity, entitycollection.' },
+        boundEntity: { type: 'string', description: 'For plan-create-custom-api with entity binding: the table logical name.' },
+        isFunction: { type: 'boolean', description: 'For plan-create-custom-api: true creates a function (GET), false an action (POST).' },
+        pluginType: { type: 'string', description: 'For plan-create-custom-api: plug-in class name (typename) to bind; omit to create the shell only.' },
+        requestParameters: {
+          type: 'array',
+          description: 'For plan-create-custom-api: [{ name, type: string|integer|decimal|boolean|datetime|guid|entity|entitycollection|entityreference|float|money|picklist|stringarray, optional, description }]',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['name'],
+            properties: {
+              name: { type: 'string' },
+              type: { type: 'string' },
+              optional: { type: 'boolean' },
+              description: { type: 'string' },
+            },
+          },
+        },
+        responseProperties: {
+          type: 'array',
+          description: 'For plan-create-custom-api: [{ name, type, description }] — same type vocabulary as requestParameters.',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['name'],
+            properties: {
+              name: { type: 'string' },
+              type: { type: 'string' },
+              description: { type: 'string' },
+            },
+          },
+        },
+        key: { type: 'string', description: 'For plan-delete-key: the key SchemaName (alias of name).' },
         attributeType: { type: 'string', description: 'string (default), memo, integer, decimal, money, boolean, datetime.' },
         displayName: { type: 'string', description: 'Display name.' },
         description: { type: 'string', description: 'Description text.' },
@@ -363,6 +437,49 @@ export function register(ctx, runtime) {
         return makePlan([op], `将新建 1:N 关系：${schemaName}\n${entity}.${lookupSchemaName} → ${relatedEntity}\n提示：关系创建会自动发布两侧实体；发布后查找列才能出现在表单/视图里。`)
       }
 
+      if (args.action === 'plan-create-key' || args.action === 'plan-delete-key') {
+        assertCapability(config.policy, key, 'metadata.write')
+        const entity = assertEntityName(args.entity)
+        const name = String(args.name ?? args.schemaName ?? args.key ?? '').trim()
+        if (!name) throw new DvError('需要 name（备用键的 SchemaName，如 contoso_Code）。', { code: 'bad-args' })
+        const schemaName = assertSchemaName(name, '备用键 SchemaName ')
+        const columns = [...new Set((args.columns ?? []).map((item) => String(item).trim()).filter(Boolean))]
+        if (args.action === 'plan-create-key') {
+          if (!columns.length) throw new DvError('需要 columns（参与键的列逻辑名，至少 1 个）。', { code: 'bad-args' })
+          return makePlan([{ op: 'create-key', entity, schemaName, columns }], `将新建备用键：${entity}.${schemaName}\n列：${columns.join(', ')}\n提示：键要求列组合唯一；平台建索引是异步的，已有重复值会失败。`)
+        }
+        return makePlan([{ op: 'delete-key', entity, name: schemaName }], `将删除备用键：${entity}.${schemaName}\n提示：外部系统按该键引用记录会断开；索引随删除清理。`)
+      }
+
+      if (args.action === 'plan-create-custom-api') {
+        assertCapability(config.policy, key, 'metadata.write')
+        const schemaName = assertSchemaName(String(args.schemaName ?? '').trim(), '自定义 API 唯一名 ')
+        const bindingType = String(args.bindingType ?? 'global').toLowerCase()
+        if (BINDING_TYPES[bindingType] === undefined) {
+          throw new DvError(`不支持的绑定类型：${bindingType}`, { code: 'bad-args', hint: 'global / entity / entitycollection。' })
+        }
+        const boundEntity = bindingType === 'global' ? undefined : assertEntityName(args.boundEntity)
+        const requestParameters = parseCustomApiMembers(args.requestParameters, '请求参数')
+        const responseProperties = parseCustomApiMembers(args.responseProperties, '响应属性')
+        const op = {
+          op: 'create-custom-api',
+          schemaName,
+          displayName: args.displayName ?? schemaName,
+          description: args.description,
+          bindingType,
+          boundEntity,
+          isFunction: args.isFunction === true,
+          pluginType: args.pluginType ? String(args.pluginType).trim() : undefined,
+          requestParameters,
+          responseProperties,
+        }
+        return makePlan([op], `将新建自定义 API：${schemaName}\n绑定：${bindingType}${boundEntity ? ` / ${boundEntity}` : ''}\n`
+          + `形态：${op.isFunction ? '函数（GET）' : '操作（POST）'}\n`
+          + `请求参数：${requestParameters.map((item) => `${item.uniquename}(${item.type})`).join(', ') || '无'}\n`
+          + `响应属性：${responseProperties.map((item) => `${item.uniquename}(${item.type})`).join(', ') || '无'}\n`
+          + `插件类型：${op.pluginType ?? '无（先建壳，稍后绑插件）'}`)
+      }
+
       if (args.action === 'plan-delete-attribute') {
         assertCapability(config.policy, key, 'metadata.write')
         const entity = assertEntityName(args.entity)
@@ -412,8 +529,7 @@ export function register(ctx, runtime) {
         // Creating a table or a relationship also publishes: the platform only
         // sees the new entity in its metadata cache after a publish, which the
         // relationship POST needs. Treat that publish as part of the operation.
-        const createsStructure = plan.payload.ops.some((op) => op.op === 'create-entity' || op.op === 'create-relationship')
-        // Check the publish grant *before* the card: asking a person to approve
+        const createsStructure = plan.payload.ops.some((op) => op.op === 'create-entity' || op.op === 'create-relationship')        // Check the publish grant *before* the card: asking a person to approve
         // and then refusing on a missing capability is a dead end.
         if (args.publish !== false || createsStructure) assertCapability(config.policy, key, 'solution.write')
         const confirmed = await runtime.confirm(ctx, exec, {
@@ -435,10 +551,11 @@ export function register(ctx, runtime) {
           let published = false
           if (args.publish !== false) {
             // Deletions are published wholesale: the entity named in a scoped
-            // PublishXml is already gone, so the scoped form fails. PublishAllXml
-            // is heavier but is the only correct shape after a delete.
-            const deletions = claimed.payload.ops.some((op) => op.op === 'delete-attribute' || op.op === 'delete-entity')
-            if (deletions) {
+            // PublishXml is already gone, so the scoped form fails. A custom API
+            // has no entity to scope either. PublishAllXml is heavier but is the
+            // only correct shape in both cases.
+            const wholesale = claimed.payload.ops.some((op) => op.op === 'delete-attribute' || op.op === 'delete-entity' || op.op === 'create-custom-api')
+            if (wholesale) {
               await runtime.gateway.request(key, env, {
                 method: 'POST',
                 path: 'PublishAllXml',
@@ -449,7 +566,7 @@ export function register(ctx, runtime) {
                 planId: claimed.id,
               })
             } else {
-              const entitySet = new Set(claimed.payload.ops.map((op) => op.entity))
+              const entitySet = new Set(claimed.payload.ops.map((op) => op.entity).filter(Boolean))
               const xml = `<importexportxml>${[...entitySet].map((entity) => `<entities><entity>${entity}</entity></entities>`).join('')}</importexportxml>`
               await runtime.gateway.request(key, env, {
                 method: 'POST',
@@ -487,6 +604,135 @@ async function loadPlanChecked(runtime, planId) {
 
 async function applyOp(runtime, ctx, key, env, op, signal, planId) {
   const gateway = runtime.gateway
+  if (op.op === 'create-key') {
+    await gateway.request(key, env, {
+      method: 'POST',
+      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')/Keys`,
+      body: {
+        '@odata.type': 'Microsoft.Dynamics.CRM.EntityKeyMetadata',
+        SchemaName: op.schemaName,
+        KeyAttributes: op.columns,
+      },
+      capability: 'metadata.write',
+      signal,
+      tool: 'dv_metadata_write',
+      planId,
+    })
+    return
+  }
+  if (op.op === 'delete-key') {
+    const response = await gateway.request(key, env, {
+      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')/Keys`,
+      query: { $select: 'MetadataId,SchemaName,KeyAttributes' },
+      capability: 'metadata.read',
+      signal,
+      tool: 'dv_metadata_write',
+    })
+    const row = (response.data?.value ?? []).find((item) => String(item.SchemaName ?? '').toLowerCase() === op.name.toLowerCase())
+    if (!row) {
+      throw new DvError(`找不到备用键：${op.entity}.${op.name}`, {
+        code: 'not-found',
+        hint: '用 dv_metadata_read resource=keys entity=<表> 看现有键的 SchemaName。',
+      })
+    }
+    await gateway.request(key, env, {
+      method: 'DELETE',
+      path: `EntityDefinitions(LogicalName='${escape(op.entity)}')/Keys(${row.MetadataId})`,
+      capability: 'metadata.write',
+      signal,
+      tool: 'dv_metadata_write',
+      planId,
+    })
+    return
+  }
+  if (op.op === 'create-custom-api') {
+    let pluginTypeId
+    if (op.pluginType) {
+      const found = await gateway.request(key, env, {
+        path: 'plugintypes',
+        query: { $filter: `typename eq '${escape(op.pluginType)}'`, $select: 'plugintypeid,typename' },
+        capability: 'metadata.read',
+        signal,
+        tool: 'dv_metadata_write',
+        planId,
+      })
+      const row = found.data?.value?.[0]
+      if (!row) {
+        throw new DvError(`找不到插件类型：${op.pluginType}`, {
+          code: 'not-found',
+          hint: '用 dv_pluginreg action=types 查 class 全名；或先不传 pluginType，稍后再绑定。',
+        })
+      }
+      pluginTypeId = row.plugintypeid
+    }
+    await gateway.request(key, env, {
+      method: 'POST',
+      path: 'customapis',
+      body: {
+        uniquename: op.schemaName,
+        name: op.displayName,
+        displayname: op.displayName,
+        ...(op.description ? { description: op.description } : {}),
+        bindingtype: BINDING_TYPES[op.bindingType],
+        ...(op.boundEntity ? { boundentitylogicalname: op.boundEntity } : {}),
+        isfunction: op.isFunction,
+        allowedcustomprocessingsteptype: pluginTypeId ? 2 : 0,
+        ...(pluginTypeId ? { 'plugintypeid@odata.bind': `/plugintypes(${pluginTypeId})` } : {}),
+      },
+      capability: 'metadata.write',
+      signal,
+      tool: 'dv_metadata_write',
+      planId,
+    })
+    // The child tables need the API's id, and the create response does not carry
+    // it reliably: read it back by unique name instead of trusting a header.
+    const created = await gateway.request(key, env, {
+      path: 'customapis',
+      query: { $filter: `uniquename eq '${escape(op.schemaName)}'`, $select: 'customapiid' },
+      capability: 'metadata.read',
+      signal,
+      tool: 'dv_metadata_write',
+      planId,
+    })
+    const apiId = created.data?.value?.[0]?.customapiid
+    if (!apiId) throw new DvError(`自定义 API 已创建但读不回 id：${op.schemaName}`, { code: 'unknown-state' })
+    for (const param of op.requestParameters) {
+      await gateway.request(key, env, {
+        method: 'POST',
+        path: 'customapirequestparameters',
+        body: {
+          uniquename: param.uniquename,
+          name: param.uniquename,
+          type: param.type,
+          isoptional: param.isOptional,
+          ...(param.description ? { description: param.description } : {}),
+          'customapiid@odata.bind': `/customapis(${apiId})`,
+        },
+        capability: 'metadata.write',
+        signal,
+        tool: 'dv_metadata_write',
+        planId,
+      })
+    }
+    for (const prop of op.responseProperties) {
+      await gateway.request(key, env, {
+        method: 'POST',
+        path: 'customapiresponseproperties',
+        body: {
+          uniquename: prop.uniquename,
+          name: prop.uniquename,
+          type: prop.type,
+          ...(prop.description ? { description: prop.description } : {}),
+          'customapiid@odata.bind': `/customapis(${apiId})`,
+        },
+        capability: 'metadata.write',
+        signal,
+        tool: 'dv_metadata_write',
+        planId,
+      })
+    }
+    return
+  }
   if (op.op === 'delete-attribute') {
     await gateway.request(key, env, {
       method: 'DELETE',

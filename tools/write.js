@@ -1,4 +1,4 @@
-/**
+﻿/**
  * `dv_write` — create, update, upsert, associate, and plan-then-execute batch.
  *
  * Single-record actions ask for confirmation on the card that carries the exact
@@ -13,7 +13,8 @@ import { assertEntityName, assertIdentifier, assertRecordKey, json, table } from
 import { assertCapability } from '../lib/policy.js'
 import { capabilityForRelationship } from '../lib/relationships.js'
 import { capabilityForEntity } from '../lib/security-entities.js'
-import { assertPlanUsable, cancelPlan, claimPlan, createPlan, finishPlan, loadPlan } from '../lib/plans.js'
+import { assertPlanUsable, cancelPlan, claimPlan, createPlan, finishPlan, loadPlan, renewPlan } from '../lib/plans.js'
+import { assertValueColumns, withPropertyHints } from '../lib/property-names.js'
 import { resolveEntitySet, resolvePrimaryId } from '../lib/entity-set.js'
 import { textOut } from '../lib/tool-runtime.js'
 
@@ -23,6 +24,21 @@ const MAX_BATCH = 1000
 /** Short digest of what a card is asking approval for. */
 function digestOf(value) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 12)
+}
+
+/**
+ * A human handle for a created record — the primary-name value when known, else
+ * the first `*name` field, so a list of new ids is readable without a query.
+ */
+function createdLabel(values, primaryName) {
+  if (!values || typeof values !== 'object') return ''
+  const direct = primaryName ? values[primaryName] : undefined
+  if (typeof direct === 'string' && direct.trim()) return direct.trim().slice(0, 60)
+  for (const [key, value] of Object.entries(values)) {
+    if (!/name$/i.test(key)) continue
+    if (typeof value === 'string' && value.trim()) return value.trim().slice(0, 60)
+  }
+  return ''
 }
 
 /**
@@ -90,8 +106,10 @@ function echoValues(values) {
   return parts.join('，')
 }
 
+let tool = null
+
 export function register(ctx, runtime) {
-  return ctx.tools.register({
+  const definition = withPropertyHints({
     name: 'dv_write',
     description:
       'Change business records: create one record, update one record, upsert by key, associate/disassociate a '
@@ -145,6 +163,11 @@ export function register(ctx, runtime) {
         },
         planId: { type: 'string', description: 'For execute: id returned by plan-batch.' },
         onError: { type: 'string', enum: ['abort', 'continue'], description: 'Batch behavior on failure.' },
+        executeNow: {
+          type: 'boolean',
+          description: 'For plan-batch: show the full preview on one confirmation card and execute when it is approved. '
+            + 'The preview is identical to the two-step `execute` card; a rejection leaves the plan pending (default: false).',
+        },
         detail: {
           type: 'string',
           enum: ['summary', 'full'],
@@ -179,6 +202,7 @@ export function register(ctx, runtime) {
 
       if (args.action === 'create' || args.action === 'update') {
         const values = assertValues(args.values)
+        await assertValueColumns(runtime, key, env, args.entity, values, { signal, tool: 'dv_write' })
         await preflight(runtime, key)
         const recordId = args.action === 'update' ? assertRecordKey(args.id) : undefined
         if (args.action === 'update' && !recordId) {
@@ -242,6 +266,7 @@ export function register(ctx, runtime) {
       if (args.action === 'upsert') {
         if (!args.id) throw new DvError('upsert 需要 id（GUID 或备用键）。', { code: 'bad-args' })
         const values = assertValues(args.values)
+        await assertValueColumns(runtime, key, env, args.entity, values, { signal, tool: 'dv_write' })
         await preflight(runtime, key)
         const recordKey = assertRecordKey(args.id)
         const outcome = await approvedWrite(ctx, runtime, exec, {
@@ -351,11 +376,12 @@ export function register(ctx, runtime) {
           })
         }
         const config = await preflight(runtime, key)
-        const records = rawRecords.map((record, index) => ({
-          index,
-          ...(record.id ? { id: assertRecordKey(record.id) } : {}),
-          values: assertValues(record.values),
-        }))
+        const records = []
+        for (const [index, record] of rawRecords.entries()) {
+          const values = assertValues(record.values)
+          await assertValueColumns(runtime, key, env, args.entity, values, { signal, tool: 'dv_write' })
+          records.push({ index, ...(record.id ? { id: assertRecordKey(record.id) } : {}), values })
+        }
         const links = rawLinks.map((link, index) => {
           if (link?.action !== 'associate' && link?.action !== 'disassociate') {
             throw new DvError(`links[${index}].action 必须是 associate 或 disassociate。`, { code: 'bad-args' })
@@ -395,17 +421,33 @@ export function register(ctx, runtime) {
           lines.push(`关系：建立 ${links.filter((link) => link.action === 'associate').length} 条，解除 ${links.filter((link) => link.action === 'disassociate').length} 条。`)
         }
         lines.push('记录与关系在同一个计划里：确认一次，一起执行。')
-        lines.push('尚未写入。用户确认后用 dv_write action=execute、planId 执行（10 分钟内有效）。')
+        if (args.executeNow === true) {
+          // One card instead of two round-trips: the execute path is the same
+          // code, so the preview, the hash re-check and the claim are identical.
+          return tool.execute({
+            action: 'execute',
+            entity: set,
+            environment: args.environment,
+            planId: plan.id,
+            onError: args.onError,
+            detail: args.detail,
+          }, exec)
+        }
+        lines.push('尚未写入。用户确认后用 dv_write action=execute、planId 执行（10 分钟内有效）；下一次可加 executeNow=true 把预览和执行合成一张确认卡。')
         return textOut(lines.join('\n'))
       }
 
       if (args.action === 'execute') {
         if (!args.planId) throw new DvError('execute 需要 planId。', { code: 'bad-args' })
-        const plan = await loadPlan(runtime, args.planId)
+        let plan = await loadPlan(runtime, args.planId)
         if (plan.kind !== 'batch-write') {
           throw new DvError(`计划 ${plan.id} 不是批量写入计划（${plan.kind}）。`, { code: 'plan-kind', hint: '用 dv_write action=plan-batch 生成计划。' })
         }
         assertPlanUsable(plan, { envKey: key, envUrl: env.url })
+        // Approval can arrive seconds before expiry; renew the window instead of
+        // failing at claim time. The payload is untouched and the hash is
+        // recomputed over the same content, so what was approved still runs.
+        plan = await renewPlan(runtime, plan)
         const config = await preflight(runtime, key)
         // The batch writes to the plan's table, not to whatever `entity` the
         // caller happened to pass alongside the plan id.
@@ -457,12 +499,14 @@ export function register(ctx, runtime) {
         // runner cannot slip through.
         const claimed = await claimPlan(runtime, plan.id, { envKey: key, envUrl: env.url, kind: 'batch-write' })
         const outcomes = []
+        let primaryName = null
         try {
           if (records.length) {
             const claimedRecords = claimed.payload.records ?? []
             const primaryId = creates > 0
               ? await resolvePrimaryId(runtime, key, env, claimed.payload.set, { signal, tool: 'dv_write' })
               : null
+            primaryName = primaryId
             const operations = claimedRecords.map((record) => ({
               method: record.id ? 'PATCH' : 'POST',
               path: record.id ? `${claimed.payload.set}(${record.id})` : claimed.payload.set,
@@ -601,8 +645,22 @@ export function register(ctx, runtime) {
             : failed > 0 ? 'partial' : 'executed'
         await finishPlan(runtime, claimed, planStatus, { outcomes })
         const heading = `批量执行完成：成功 ${done}，失败 ${failed}${unknown ? `，结果未知 ${unknown}` : ''}${skipped ? `，未发送 ${skipped}` : ''}。`
+        // Created ids are the handles a follow-up write needs; without them the
+        // next step is a search for "the five records I just made".
+        const created = outcomes
+          .filter((item) => item.status === 'ok' && item.action === 'create' && item.id)
+          .map((item) => ({
+            index: item.index,
+            id: item.id,
+            name: createdLabel(claimed.payload.records?.[item.index]?.values, primaryName),
+          }))
+        const createdSection = created.length
+          ? `\n新建记录的 id（按记录数组顺序，可直接用于后续 dv_write / dv_delete）:\n${created.slice(0, 20)
+            .map((item) => `  ${item.index + 1}. ${item.id}${item.name ? ` — ${item.name}` : ''}`)
+            .join('\n')}${created.length > 20 ? `\n  … 共 ${created.length} 条，完整清单见设置页该计划的逐条结果。` : ''}`
+          : ''
         if ((args.detail ?? 'summary') === 'full') {
-          return textOut(`${heading}\n${table(outcomes, [
+          return textOut(`${heading}${createdSection}\n${table(outcomes, [
             { key: 'index', label: '#' },
             { key: 'action', label: '动作' },
             { key: 'id', label: 'id' },
@@ -621,10 +679,13 @@ export function register(ctx, runtime) {
               { key: 'error', label: '错误' },
             ])}`
           : ''
-        return textOut(`${heading}\n${pointer}${failures}`)
+        return textOut(`${heading}${createdSection}\n${pointer}${failures}`)
       }
 
       throw new DvError(`未知 action：${args.action}`, { code: 'bad-action', hint: `可用：${ACTIONS.join(', ')}。` })
     },
-  })
+  }, runtime)
+  const registered = ctx.tools.register(definition)
+  tool = registered ?? definition
+  return definition
 }

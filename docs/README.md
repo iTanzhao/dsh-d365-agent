@@ -8,7 +8,6 @@
 | Adding your own skill | [adding-skills.md](adding-skills.md) | [adding-skills.zh-CN.md](adding-skills.zh-CN.md) |
 | Skill by interview: write a skill from a real delivery | [writing-skills-by-interview.md](writing-skills-by-interview.md) | [writing-skills-by-interview.zh-CN.md](writing-skills-by-interview.zh-CN.md) |
 | Acceptance run (0.3.0) | [acceptance.md](acceptance.md) | [acceptance.zh-CN.md](acceptance.zh-CN.md) |
-| XrmToolBox tools → skills (0.4.0) | [xrmtoolbox-skills.md](xrmtoolbox-skills.md) | [xrmtoolbox-skills.zh-CN.md](xrmtoolbox-skills.zh-CN.md) |
 | Changelog | [../CHANGELOG.md](../CHANGELOG.md) | [../CHANGELOG.zh-CN.md](../CHANGELOG.zh-CN.md) |
 
 How to read it:

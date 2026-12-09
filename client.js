@@ -26,15 +26,20 @@ window.__ModuleLoader__.load({
     const BASE = '/api/d365-agent'
     const WRITE = { 'content-type': 'application/json', 'x-d365-agent-write': '1' }
 
+    // Real DSH alias tokens (ui-theme tokens.css). The hex fallbacks only matter
+    // when this page is rendered outside DSH; inside DSH the theme decides, so
+    // light and dark both work.
     const T = {
-      text: 'var(--dsw-alias-text-primary, #1f2329)',
-      muted: 'var(--dsw-alias-text-secondary, #646a73)',
-      faint: 'var(--dsw-alias-text-tertiary, #8f959e)',
-      border: 'var(--dsw-alias-border-weak, rgba(0, 0, 0, 0.12))',
-      surface: 'var(--dsw-alias-bg-page, transparent)',
-      raised: 'var(--dsw-alias-bg-elevated, #ffffff)',
+      text: 'var(--dsw-alias-label-primary, #1f2329)',
+      muted: 'var(--dsw-alias-label-secondary, #646a73)',
+      faint: 'var(--dsw-alias-label-tertiary, #8f959e)',
+      border: 'var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.12))',
+      surface: 'var(--dsw-alias-bg-base, transparent)',
+      raised: 'var(--dsw-alias-bg-base, #ffffff)',
       accent: 'var(--dsw-alias-brand-primary, #3370ff)',
-      danger: 'var(--dsw-alias-danger, #d83931)',
+      danger: 'var(--dsw-alias-state-error-primary, #d83931)',
+      success: 'var(--dsw-alias-state-success-primary, #2ea121)',
+      warn: 'var(--dsw-alias-state-warn-primary, #d46b08)',
     }
 
     /** ---- Language ------------------------------------------------------- */
@@ -153,6 +158,27 @@ window.__ModuleLoader__.load({
         'plans.head.created': 'Created',
         'plans.head.expires': 'Expires',
         'plans.head.actions': 'Actions',
+        'plans.head.time': 'Time',
+        'plans.kind.batch-write': 'Batch write',
+        'plans.kind.write': 'Single write',
+        'plans.kind.full-list-delete': 'Filtered delete',
+        'plans.kind.metadata': 'Metadata change',
+        'plans.kind.wd': 'Web resource',
+        'plans.detail.env': 'Environment',
+        'plans.detail.kind': 'Kind',
+        'plans.detail.created': 'Created',
+        'plans.detail.expires': 'Expires',
+        'plans.detail.label': 'Label',
+        'plans.detail.hash': 'Payload hash',
+        'plans.detail.changes': 'What it would write',
+        'plans.detail.result': 'Result',
+        'plans.detail.notRun': 'Not executed yet.',
+        'plans.detail.raw': 'Raw JSON',
+        'plans.mix': '{creates} created · {updates} updated',
+        'plans.filter': 'filter {filter} · cap {cap} · {total} matched',
+        'plans.ops': '{n} operation(s)',
+        'plans.bytes': '{name} · {bytes} bytes',
+        'plans.noSummary': '—',
         'plans.desc': 'Plans are produced by the write tools in chat; each runs once, is bound to its environment, and expires after 10 minutes. A plan that is running or whose result is unknown needs a human check: verify in the environment, then mark it checked. Executing happens in chat — this page only inspects, cancels, and records checks.',
         'plans.empty': 'No pending plans. Plans appear when a write is drafted; they stay valid for 10 minutes.',
         'plans.cancel': 'Cancel',
@@ -289,6 +315,27 @@ window.__ModuleLoader__.load({
         'plans.head.created': '创建',
         'plans.head.expires': '过期',
         'plans.head.actions': '操作',
+        'plans.head.time': '时间',
+        'plans.kind.batch-write': '批量写入',
+        'plans.kind.write': '单条写入',
+        'plans.kind.full-list-delete': '按筛选删除',
+        'plans.kind.metadata': '元数据变更',
+        'plans.kind.wd': 'Web 资源',
+        'plans.detail.env': '环境',
+        'plans.detail.kind': '类型',
+        'plans.detail.created': '创建',
+        'plans.detail.expires': '过期',
+        'plans.detail.label': '标签',
+        'plans.detail.hash': '内容哈希',
+        'plans.detail.changes': '将要写入的内容',
+        'plans.detail.result': '执行结果',
+        'plans.detail.notRun': '尚未执行。',
+        'plans.detail.raw': '原始 JSON',
+        'plans.mix': '新建 {creates} 条 · 更新 {updates} 条',
+        'plans.filter': '筛选 {filter} · 上限 {cap} 条 · 命中 {total} 条',
+        'plans.ops': '{n} 个操作',
+        'plans.bytes': '{name} · {bytes} 字节',
+        'plans.noSummary': '—',
         'plans.desc': '计划由对话里的写工具生成，只能执行一次、绑定环境并在 10 分钟后过期。执行中或结果未知的计划需要人工核对：到环境里确认实际结果，再标记已核对。执行只能在对话里完成；这里只查看、作废和记录核对，不做执行。',
         'plans.empty': '没有待执行的计划。写下操作时才会生成计划，10 分钟内有效。',
         'plans.cancel': '作废',
@@ -411,12 +458,21 @@ window.__ModuleLoader__.load({
       return data
     }
 
+    /** Status tint for the plans table. Colour never carries the meaning alone. */
+    const TONE = {
+      neutral: { background: 'rgba(0,0,0,0.05)', color: T.muted },
+      accent: { background: 'rgba(51,112,255,0.10)', color: T.accent },
+      success: { background: 'rgba(46,161,33,0.12)', color: T.success },
+      warn: { background: 'rgba(212,107,8,0.14)', color: T.warn },
+      danger: { background: 'rgba(216,57,49,0.10)', color: T.danger },
+    }
+
     const S = {
       page: { display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '13px', color: T.text, padding: '4px 0' },
       desc: { color: T.muted, lineHeight: 1.6, margin: 0 },
       banner: {
         border: `1px solid ${T.border}`, borderRadius: '8px', padding: '8px 12px',
-        background: 'var(--dsw-alias-bg-elevated, rgba(0,0,0,0.03))', color: T.danger, whiteSpace: 'pre-wrap',
+        background: 'var(--dsw-alias-bg-base, rgba(0,0,0,0.03))', color: T.danger, whiteSpace: 'pre-wrap',
       },
       tabs: { display: 'flex', gap: '4px', borderBottom: `1px solid ${T.border}`, flexWrap: 'wrap' },
       tab: (active) => ({
@@ -426,32 +482,61 @@ window.__ModuleLoader__.load({
       }),
       table: { width: '100%', borderCollapse: 'collapse', fontSize: '13px' },
       tableWrap: { overflowX: 'auto' },
-      th: { textAlign: 'left', padding: '6px 8px', color: T.muted, fontWeight: 500, borderBottom: `1px solid ${T.border}` },
+      th: { textAlign: 'left', padding: '6px 8px', color: T.muted, fontWeight: 500, borderBottom: `1px solid ${T.border}`, whiteSpace: 'nowrap' },
       td: { padding: '6px 8px', borderBottom: `1px solid ${T.border}`, verticalAlign: 'middle' },
       tdUrl: { maxWidth: '320px', wordBreak: 'break-all' },
       tdAction: { padding: '4px 8px', borderBottom: `1px solid ${T.border}`, verticalAlign: 'middle', whiteSpace: 'nowrap', textAlign: 'right', width: '1%' },
       iconBtn: (kind) => ({
         padding: '2px 7px', borderRadius: '6px', cursor: 'pointer', fontSize: '14px', lineHeight: 1.3,
         border: kind === 'primary' ? 'none' : `1px solid ${T.border}`,
-        background: 'transparent', color: kind === 'danger' ? T.danger : T.text,
+        background: 'transparent', color: kind === 'danger' ? T.danger : T.text, whiteSpace: 'nowrap',
       }),
       input: {
         boxSizing: 'border-box', width: '100%', padding: '5px 8px', borderRadius: '6px',
-        border: `1px solid ${T.border}`, background: 'var(--dsw-alias-bg-elevated, transparent)',
+        border: `1px solid ${T.border}`, background: 'var(--dsw-alias-bg-base, transparent)',
         color: T.text, fontSize: '13px',
       },
       btn: (kind) => ({
         padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', fontSize: '12px',
         border: kind === 'primary' ? 'none' : `1px solid ${T.border}`,
         background: kind === 'primary' ? T.accent : 'transparent',
-        color: kind === 'primary' ? '#fff' : kind === 'danger' ? T.danger : T.text,
+        color: kind === 'primary' ? '#fff' : kind === 'danger' ? T.danger : kind === 'accent' ? T.accent : T.text,
+        // A button is a single label: never let the panel width wrap it.
+        whiteSpace: 'nowrap', flexShrink: 0,
       }),
       row: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' },
       grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '8px 12px' },
       label: { display: 'flex', flexDirection: 'column', gap: '3px', color: T.muted, fontSize: '12px' },
       hint: { color: T.faint, fontSize: '12px' },
       pre: { margin: 0, fontFamily: 'monospace', fontSize: '12px', whiteSpace: 'pre-wrap', color: T.muted, maxHeight: '380px', overflow: 'auto' },
-      card: { border: `1px solid ${T.border}`, borderRadius: '8px', padding: '10px 12px', background: 'var(--dsw-alias-bg-elevated, transparent)' },
+      card: { border: `1px solid ${T.border}`, borderRadius: '8px', padding: '10px 12px', background: 'var(--dsw-alias-bg-base, transparent)' },
+      cardHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' },
+      planTable: { width: '100%', borderCollapse: 'collapse', fontSize: '13px', minWidth: '600px', tableLayout: 'fixed' },
+      planId: { fontFamily: 'monospace', fontSize: '12px', whiteSpace: 'nowrap' },
+      planKind: { color: T.muted, fontSize: '12px', whiteSpace: 'nowrap' },
+      summaryCell: { maxWidth: '260px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+      timeLine: { whiteSpace: 'nowrap', fontSize: '12px', fontVariantNumeric: 'tabular-nums' },
+      iconSquare: (kind) => ({
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+        width: '26px', height: '26px', padding: 0, borderRadius: '6px', cursor: 'pointer',
+        border: `1px solid ${T.border}`, background: 'transparent',
+        color: kind === 'danger' ? T.danger : kind === 'accent' ? T.accent : T.muted, flexShrink: 0,
+      }),
+      actions: { display: 'flex', gap: '6px', justifyContent: 'flex-end', flexWrap: 'nowrap' },
+      badge: (tone) => ({
+        display: 'inline-block', padding: '0 8px', borderRadius: '999px', fontSize: '12px',
+        lineHeight: '20px', whiteSpace: 'nowrap', ...(TONE[tone] ?? TONE.neutral),
+      }),
+      metaGrid: { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '10px 18px', marginTop: '12px' },
+      metaLabel: { color: T.faint, fontSize: '11px' },
+      metaValue: { fontSize: '12px', wordBreak: 'break-word' },
+      block: { marginTop: '10px' },
+      raw: {
+        margin: '6px 0 0', maxHeight: '320px', overflow: 'auto', fontSize: '12px', whiteSpace: 'pre-wrap',
+        background: 'rgba(0,0,0,0.025)', padding: '8px', borderRadius: '6px',
+      },
+      details: { marginTop: '10px' },
+      summaryToggle: { cursor: 'pointer', color: T.muted, fontSize: '12px', userSelect: 'none' },
     }
 
     function Banner({ error }) {
@@ -874,6 +959,140 @@ window.__ModuleLoader__.load({
 
     /** ---- Plans ----------------------------------------------------------- */
 
+    const PLAN_TONE = {
+      pending: 'neutral',
+      executing: 'accent',
+      executed: 'success',
+      partial: 'warn',
+      failed: 'danger',
+      aborted: 'neutral',
+      cancelled: 'neutral',
+      unknown: 'danger',
+      resolved: 'success',
+    }
+
+    /** The id is 20 random chars: show a prefix, keep the full one in `title`. */
+    function planShortId(id) {
+      const text = String(id ?? '')
+      return text.length <= 13 ? text : `${text.slice(0, 11)}…`
+    }
+
+    /** '2026-12-08T18:20:11' → '12-08 18:20'; the full value stays in `title`. */
+    function planStamp(value) {
+      const match = String(value ?? '').match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/)
+      return match ? `${match[2]}-${match[3]} ${match[4]}:${match[5]}` : ''
+    }
+
+    /** '2026-12-08T18:20:11' → '2026-12-08 18:20:11' (detail panel keeps the full value). */
+    function planTimeFull(value) {
+      const match = String(value ?? '').match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(:\d{2})?/)
+      return match ? `${match[1]}-${match[2]}-${match[3]} ${match[4]}:${match[5]}${match[6] ?? ''}` : String(value ?? '')
+    }
+
+    function planKindLabel(kind) {
+      const key = `plans.kind.${kind}`
+      return DICT.en[key] || DICT.zh[key] ? t(key) : String(kind ?? '')
+    }
+
+    function planStatusLabel(status) {
+      const key = `plans.status.${status}`
+      return DICT.en[key] || DICT.zh[key] ? t(key) : String(status ?? '')
+    }
+
+    // Row actions are icons: a 26px square cannot wrap, so the column width
+    // stops depending on the label language.
+    const ICON_PATHS = {
+      eye: ['M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z', 'M10 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z'],
+      ban: ['M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Z', 'M4.1 11.9 11.9 4.1'],
+      check: ['M2.5 8.4 6 11.9 13.5 4.1'],
+    }
+
+    function PlanIcon({ name, size = 14 }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 16 16', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': 'true', focusable: 'false',
+      }, ICON_PATHS[name].map((d, index) => h('path', { key: index, d })))
+    }
+
+    function PlanBadge({ status }) {
+      return h('span', { style: S.badge(PLAN_TONE[status]) }, planStatusLabel(status))
+    }
+
+    /** One line describing what the plan would write, built from its preview. */
+    function planChanges(plan, preview) {
+      const payload = plan.payload ?? {}
+      if (plan.kind === 'batch-write') {
+        return t('plans.mix', { creates: preview.creates ?? 0, updates: preview.updates ?? 0 })
+      }
+      if (plan.kind === 'full-list-delete') {
+        return t('plans.filter', {
+          filter: preview.filter ?? '(root)',
+          cap: preview.cap ?? 0,
+          total: preview.total ?? 0,
+        })
+      }
+      if (plan.kind === 'metadata') {
+        return t('plans.ops', { n: payload.operations?.length ?? preview.operations?.length ?? 0 })
+      }
+      if (plan.kind === 'wd') {
+        return t('plans.bytes', {
+          name: preview.name ?? payload.name ?? '',
+          bytes: preview.bytes ?? payload.content?.length ?? 0,
+        })
+      }
+      if (plan.kind === 'write') {
+        const entity = preview.entity ?? payload.entity
+        const action = preview.action ?? payload.action
+        return entity ? `${entity} · ${action ?? ''}`.trim() : ''
+      }
+      return ''
+    }
+
+    /**
+     * The detail panel reads like a form, not like a log: what the plan would
+     * write and what it did, with the untranslated JSON one click away.
+     */
+    function PlanDetail({ detail, onClose, onResolve }) {
+      const plan = detail.plan ?? {}
+      const preview = detail.preview ?? {}
+      const result = detail.result ?? null
+      const rows = [
+        [t('plans.detail.env'), plan.env],
+        [t('plans.detail.kind'), planKindLabel(plan.kind)],
+        [t('plans.detail.label'), plan.label],
+        [t('plans.detail.created'), planTimeFull(plan.at)],
+        [t('plans.detail.expires'), planTimeFull(plan.expiresAt)],
+        [t('plans.detail.hash'), plan.hash ?? plan.digest],
+      ].filter(([, value]) => value !== undefined && value !== null && value !== '')
+      const changes = planChanges(plan, preview)
+      const resolvable = plan.status === 'executing' || plan.status === 'unknown'
+
+      return h('div', { style: S.card },
+        h('div', { style: S.cardHead },
+          h('div', { style: S.row },
+            h('strong', null, t('plans.viewTitle', { id: planShortId(plan.id) })),
+            plan.status ? h(PlanBadge, { status: plan.status }) : null),
+          h('div', { style: S.row },
+            resolvable ? h('button', { style: S.btn('accent'), onClick: onResolve }, t('plans.resolve')) : null,
+            h('button', { style: S.btn(), onClick: onClose }, t('plans.viewClose')))),
+        h('div', { style: S.metaGrid },
+          rows.map(([label, value]) => h('div', { key: label },
+            h('div', { style: S.metaLabel }, label),
+            h('div', { style: S.metaValue }, String(value))))),
+        changes ? h('div', { style: S.block },
+          h('div', { style: S.metaLabel }, t('plans.detail.changes')),
+          h('div', { style: S.metaValue }, changes)) : null,
+        h('div', { style: S.block },
+          h('div', { style: S.metaLabel }, t('plans.detail.result')),
+          result === null
+            ? h('div', { style: S.hint }, t('plans.detail.notRun'))
+            : h('pre', { style: S.raw }, JSON.stringify(result, null, 2))),
+        h('details', { style: S.details },
+          h('summary', { style: S.summaryToggle }, t('plans.detail.raw')),
+          h('pre', { style: S.raw }, JSON.stringify({ plan, preview, result }, null, 2))))
+    }
+
     function PlansPane({ onError }) {
       useLocaleRevision()
       const [plans, setPlans] = useState(null)
@@ -924,34 +1143,63 @@ window.__ModuleLoader__.load({
         })
       }
 
-      if (!plans) return h('div', { style: S.hint }, t('loading'))
-      if (plans.length === 0 && !detail) return h('div', { style: S.hint }, t('plans.empty'))
+      const actionsOf = (plan) => {
+        const pending = busy === plan.id
+        const style = S.iconSquare
+        return h('div', { style: S.actions },
+          h('button', {
+            style: { ...style(), ...(pending ? { opacity: 0.45, cursor: 'default' } : null) },
+            title: t('plans.view'), 'aria-label': t('plans.view'), disabled: pending,
+            onClick: () => view(plan.id),
+          }, h(PlanIcon, { name: 'eye' })),
+          plan.status === 'pending'
+            ? h('button', {
+              style: { ...style('danger'), ...(pending ? { opacity: 0.45, cursor: 'default' } : null) },
+              title: t('plans.cancel'), 'aria-label': t('plans.cancel'), disabled: pending,
+              onClick: () => cancel(plan.id),
+            }, h(PlanIcon, { name: 'ban' }))
+            : (plan.status === 'executing' || plan.status === 'unknown')
+              ? h('button', {
+                style: { ...style('accent'), ...(pending ? { opacity: 0.45, cursor: 'default' } : null) },
+                title: t('plans.resolve'), 'aria-label': t('plans.resolve'), disabled: pending,
+                onClick: () => resolve(plan.id),
+              }, h(PlanIcon, { name: 'check' }))
+              : null)
+      }
 
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+      if (!plans) return h('div', { style: S.hint }, t('loading'))
+      if (plans.length === 0 && !detail) return h('div', { style: { ...S.card, color: T.muted } }, t('plans.empty'))
+
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
         h('p', { style: S.desc }, t('plans.desc')),
-        plans.length === 0 ? null : h(Table, { head: [t('plans.head.plan'), t('plans.head.kind'), t('plans.head.status'), t('plans.head.env'), t('plans.head.summary'), t('plans.head.created'), t('plans.head.expires'), t('plans.head.actions')] },
-          plans.map((plan) => h('tr', { key: plan.id },
-            h('td', { style: S.td }, h('code', null, plan.id)),
-            h('td', { style: S.td }, plan.kind),
-            h('td', { style: S.td }, t(`plans.status.${plan.status ?? 'pending'}`)),
-            h('td', { style: S.td }, plan.env),
-            h('td', { style: S.td }, plan.summary),
-            h('td', { style: S.td }, String(plan.at).replace('T', ' ').slice(0, 19)),
-            h('td', { style: S.td }, String(plan.expiresAt).replace('T', ' ').slice(0, 19)),
-            h('td', { style: S.td },
-              h('div', { style: { display: 'flex', gap: '4px', flexWrap: 'nowrap' } },
-                h('button', { style: S.btn(), onClick: () => view(plan.id), disabled: busy === plan.id }, t('plans.view')),
-                plan.status === 'pending'
-                  ? h('button', { style: S.btn('danger'), onClick: () => cancel(plan.id), disabled: busy === plan.id }, t('plans.cancel'))
-                  : (plan.status === 'executing' || plan.status === 'unknown')
-                    ? h('button', { style: S.btn('danger'), onClick: () => resolve(plan.id), disabled: busy === plan.id }, t('plans.resolve'))
-                    : null))))),
-        detail ? h('div', { style: { border: `1px solid ${T.border}`, borderRadius: '8px', padding: '8px 12px', background: 'var(--dsw-alias-bg-elevated, rgba(0,0,0,0.03))' } },
-          h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-            h('strong', null, t('plans.viewTitle', { id: detail.plan.id })),
-            h('button', { style: S.btn(), onClick: () => setDetail(null) }, t('plans.viewClose'))),
-          h('pre', { style: { margin: '6px 0 0', maxHeight: '360px', overflow: 'auto', fontSize: '12px', whiteSpace: 'pre-wrap' } },
-            JSON.stringify({ plan: detail.plan, result: detail.result ?? null, preview: detail.preview ?? null }, null, 2))) : null)
+        plans.length === 0 ? null : h('div', { style: S.tableWrap },
+          h('table', { style: S.planTable },
+            // Fixed widths keep the summary column from being pushed across the
+            // panel when the id/kind cell is narrow.
+            h('colgroup', null, [92, 150, 72, undefined, 104, 92]
+              .map((width, index) => h('col', { key: index, style: width ? { width: `${width}px` } : undefined }))),
+            h('thead', null, h('tr', null,
+              [t('plans.head.status'), t('plans.head.plan'), t('plans.head.env'), t('plans.head.summary'), t('plans.head.time'), t('plans.head.actions')]
+                .map((cell, index, all) => h('th', {
+                  key: cell,
+                  style: index === all.length - 1 ? { ...S.th, textAlign: 'right' } : S.th,
+                }, cell)))),
+            h('tbody', null, plans.map((plan) => h('tr', { key: plan.id },
+              h('td', { style: S.td }, h(PlanBadge, { status: plan.status })),
+              h('td', { style: S.td },
+                h('code', { style: S.planId, title: plan.id }, planShortId(plan.id)),
+                h('div', { style: S.planKind }, planKindLabel(plan.kind))),
+              h('td', { style: S.td }, plan.env),
+              h('td', { style: { ...S.td, ...S.summaryCell }, title: plan.summary ?? '' }, plan.summary || t('plans.noSummary')),
+              h('td', { style: S.td },
+                h('div', { style: S.timeLine, title: String(plan.at ?? '') }, planStamp(plan.at)),
+                h('div', { style: { ...S.timeLine, color: T.faint }, title: String(plan.expiresAt ?? '') }, planStamp(plan.expiresAt) ? `→ ${planStamp(plan.expiresAt)}` : '')),
+              h('td', { style: S.tdAction }, actionsOf(plan))))))),
+        detail ? h(PlanDetail, {
+          detail,
+          onClose: () => setDetail(null),
+          onResolve: () => resolve(detail.plan.id),
+        }) : null)
     }
 
     /** ---- Audit ----------------------------------------------------------- */

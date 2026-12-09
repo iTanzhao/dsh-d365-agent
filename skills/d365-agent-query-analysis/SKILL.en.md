@@ -17,7 +17,7 @@ Read-only: use queries and counts to establish the size and shape of a problem b
 ## Pre-checks
 
 1. `dv_whoami`: reads are scoped by role and business unit; a count is "rows you can see", not the whole table.
-2. Confirm table and column logical names with `dv_metadata_read resource=entities|attributes`; never assemble names from memory.
+2. Confirm table and column logical names with `dv_metadata_read resource=entities|attributes`; never assemble names from memory. When only a prefix is known, `filter="startswith(LogicalName,'lvo_approval')"` answers "does this table exist" in one call, and `attribute=` reads just that column.
 3. For datetime filters, confirm whether the user means local dates or UTC — the two differ by a day.
 4. State up front that `dv_query` returns at most 500 rows per call and needs `page` or segmentation beyond that.
 
